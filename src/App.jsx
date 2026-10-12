@@ -1993,7 +1993,11 @@ function retirerDsSynthese(examId) {
       </div>}
 
       {/* HEADER — escamotable au scroll, taille agrandie */}
-      <header style={{ background: th.card, borderBottom: "2px solid " + th.headerBorder, padding: isMobile ? "8px 10px" : "10px 14px", display: "flex", alignItems: "center", gap: isMobile ? 6 : 8, position: "sticky", top: 0, zIndex: 100, boxShadow: th.shadow, flexShrink: 0 }}>
+      {/* viewport-fit=cover (index.html) : la page s'étend sous les zones
+          réservées par le système (barre d'état, commandes de fenêtre et
+          verre « liquid glass » d'iPadOS 26, encoche) ; la barre les
+          compense pour que les onglets n'y passent pas, floutés. */}
+      <header style={{ background: th.card, borderBottom: "2px solid " + th.headerBorder, paddingTop: "calc(" + (isMobile ? 8 : 10) + "px + env(safe-area-inset-top))", paddingBottom: isMobile ? 8 : 10, paddingLeft: "max(" + (isMobile ? 10 : 14) + "px, env(safe-area-inset-left))", paddingRight: "max(" + (isMobile ? 10 : 14) + "px, env(safe-area-inset-right))", display: "flex", alignItems: "center", gap: isMobile ? 6 : 8, position: "sticky", top: 0, zIndex: 100, boxShadow: th.shadow, flexShrink: 0 }}>
         <img src={appTheme === "dark" ? LOGO_DARK : appTheme === "young" ? LOGO_YOUNG : LOGO_LIGHT} alt="C.H.E.C.K." onClick={function() { setMode("accueil"); }} style={{ height: (isMobile || isTablet) ? 32 : 42, objectFit: "contain", cursor: "pointer" }} />
         {/* Sélecteur de profil — toujours visible */}
         <div style={{ position: "relative" }}>
@@ -2271,7 +2275,7 @@ function retirerDsSynthese(examId) {
         </div>
         {/* ═══ AUTRES ONGLETS ═══ */}
         {mode !== "resultats" && (
-        <main key={mode} className="tab-enter" style={{ padding: isMobile ? 6 : 10, maxWidth: isMobile ? "100%" : "840px", margin: "0 auto", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1, paddingBottom: isMobile ? 70 : 10 }}>
+        <main key={mode} className="tab-enter" style={{ padding: isMobile ? 6 : 10, maxWidth: isMobile ? "100%" : "840px", margin: "0 auto", width: "100%", boxSizing: "border-box", position: "relative", zIndex: 1, paddingBottom: isMobile ? "calc(70px + env(safe-area-inset-bottom))" : 10 }}>
 
 
         {/* ═══ PREPARATION ═══ */}
@@ -2841,7 +2845,7 @@ function retirerDsSynthese(examId) {
           
 
           {/* Bottom nav — navigation par exercice avec wrap vers élève suivant/précédent */}
-          <div style={{ display: "flex", gap: 6, marginTop: 12, position: "sticky", bottom: isMobile ? 64 : 8 }}>
+          <div style={{ display: "flex", gap: 6, marginTop: 12, position: "sticky", bottom: isMobile ? "calc(64px + env(safe-area-inset-bottom))" : 8 }}>
             <button onClick={function() {
               if (ei > 0) {
                 setEi(ei - 1);
@@ -3625,7 +3629,7 @@ function retirerDsSynthese(examId) {
       })()}
 
       {/* MOBILE BOTTOM NAV */}
-      {isMobile && <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 100, background: th.card, borderTop: "2px solid " + th.headerBorder, display: "flex", padding: "4px 0 4px 0", boxShadow: "0 -2px 8px rgba(0,0,0,0.1)" }}>
+      {isMobile && <nav style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 100, background: th.card, borderTop: "2px solid " + th.headerBorder, display: "flex", padding: "4px 0 calc(4px + env(safe-area-inset-bottom)) 0", boxShadow: "0 -2px 8px rgba(0,0,0,0.1)" }}>
         {[{ id: "correct", l: "Correction", ic: "\u270F\uFE0F" }, { id: "stats", l: "Stats", ic: "\uD83D\uDCCA" }].map(function(nn) { return (
           <button key={nn.id} onClick={function() { setMode(nn.id); setShowMore(false); }}
             style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 2, padding: "8px 4px", cursor: "pointer", fontFamily: FONT_B, background: "transparent", border: "none", color: mode === nn.id ? th.accent : th.textMuted, fontSize: 18 }}>
