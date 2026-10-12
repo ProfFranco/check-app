@@ -5,6 +5,32 @@
 import { useState } from "react";
 import { expirationJeton, iosInstallationRecommandee, optionsRattachement } from "./utils/helpers";
 
+// Défini hors du composant, et non dans son corps : là, ce serait un nouveau
+// type de composant à chaque rendu — React démonterait puis remonterait tout
+// son contenu à chaque frappe, et le champ en cours de saisie perdrait le
+// focus (sur iPad, le clavier se referme après chaque caractère).
+function Section(props) {
+  var c = props.ctx;
+  var th = c.th; var FONT = c.FONT; var exportOpen = c.exportOpen; var setExportOpen = c.setExportOpen;
+  var key = props.skey;
+  var isOpen = exportOpen[key] !== false;
+  return (
+    <div style={{ background: th.card, borderRadius: th.radius, border: "1px solid " + th.border, marginBottom: 10, boxShadow: th.shadow, overflow: "hidden" }}>
+      <div onClick={function() { setExportOpen(function(prev) { var n = Object.assign({}, prev); n[key] = !isOpen; return n; }); }}
+        style={{ display: "flex", alignItems: "center", gap: 10, padding: "13px 16px", cursor: "pointer", userSelect: "none" }}>
+        <span style={{ fontSize: 16 }}>{props.icon}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, fontFamily: FONT, flex: 1 }}>{props.title}</span>
+        <span style={{ fontSize: 11, color: th.textMuted, display: "inline-block", transition: "transform 0.28s ease", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>{"▼"}</span>
+      </div>
+      <div style={{ maxHeight: isOpen ? (props.maxH || 1200) : 0, overflow: "hidden", transition: "max-height 0.38s ease" }}>
+        <div style={{ borderTop: "1px solid " + th.border, padding: "0 16px 16px" }}>
+          {props.children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SauvegardeTab({
   th, FONT, FONT_B,
   exportOpen, setExportOpen,
@@ -25,26 +51,8 @@ export default function SauvegardeTab({
   // lancement (pas de persistance à inventer pour un simple rappel).
   var _bandeauPwaMasque = useState(false); var bandeauPwaMasque = _bandeauPwaMasque[0]; var setBandeauPwaMasque = _bandeauPwaMasque[1];
   var installationRecommandee = iosInstallationRecommandee() === true && !bandeauPwaMasque;
+  var sectionCtx = { th: th, FONT: FONT, exportOpen: exportOpen, setExportOpen: setExportOpen };
 
-  function Section(props) {
-    var key = props.skey;
-    var isOpen = exportOpen[key] !== false;
-    return (
-      <div style={{ background: th.card, borderRadius: th.radius, border: "1px solid " + th.border, marginBottom: 10, boxShadow: th.shadow, overflow: "hidden" }}>
-        <div onClick={function() { setExportOpen(function(prev) { var n = Object.assign({}, prev); n[key] = !isOpen; return n; }); }}
-          style={{ display: "flex", alignItems: "center", gap: 10, padding: "13px 16px", cursor: "pointer", userSelect: "none" }}>
-          <span style={{ fontSize: 16 }}>{props.icon}</span>
-          <span style={{ fontSize: 14, fontWeight: 700, fontFamily: FONT, flex: 1 }}>{props.title}</span>
-          <span style={{ fontSize: 11, color: th.textMuted, display: "inline-block", transition: "transform 0.28s ease", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>{"▼"}</span>
-        </div>
-        <div style={{ maxHeight: isOpen ? (props.maxH || 1200) : 0, overflow: "hidden", transition: "max-height 0.38s ease" }}>
-          <div style={{ borderTop: "1px solid " + th.border, padding: "0 16px 16px" }}>
-            {props.children}
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto" }}>
@@ -58,7 +66,7 @@ export default function SauvegardeTab({
         var syncOk = syncConfigured !== undefined ? !!syncConfigured : !!(githubPat && githubRepo);
         var btnStyle = function(active) { return { flex: 1, padding: "11px", borderRadius: th.radiusSm, cursor: active ? "pointer" : "not-allowed", fontFamily: FONT_B, fontSize: 13, fontWeight: 700, background: active ? th.accentBg : th.surface, border: "1px solid " + (active ? th.accent + "55" : th.border), color: active ? th.accent : th.textDim, opacity: syncLoading ? 0.6 : 1 }; };
         return (
-          <Section skey="sync" icon="☁️" title="Synchronisation">
+          <Section ctx={sectionCtx} skey="sync" icon="☁️" title="Synchronisation">
             {installationRecommandee && (
               <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 11, color: th.warning, fontFamily: FONT_B, padding: "8px 10px", background: th.warningBg, borderRadius: th.radiusSm, marginTop: 10, border: "1px solid " + th.warning + "33", lineHeight: 1.5 }}>
                 <span style={{ flex: 1 }}>
@@ -131,10 +139,24 @@ export default function SauvegardeTab({
         var expJeton = expirationJeton(s.sycomoreToken);
         var sessionExpiree = !!s.sycomoreToken && expJeton !== null && expJeton <= Date.now();
         var connecte = !!s.sycomoreToken && !sessionExpiree;
+        // Champs que les gestionnaires de mots de passe ne doivent ni remplir ni
+        // proposer d'enregistrer (attributs reconnus par 1Password, LastPass,
+        // Bitwarden, Dashlane ; autoComplete=off pour les autres).
+        var horsGestionnaires = { autoComplete: "off", "data-1p-ignore": "true", "data-lpignore": "true", "data-bwignore": "true", "data-form-type": "other" };
+        // Les deux phrases ne sont pas des mots de passe de compte : en
+        // type=password, Safari/iCloud y proposait un mot de passe fort ou y
+        // versait celui de Sycomore. Champ texte masqué par CSS, sans majuscule
+        // ni correction automatiques (une phrase de plusieurs mots en souffrirait).
+        var champPhrase = Object.assign({ autoCapitalize: "none", autoCorrect: "off", spellCheck: false }, horsGestionnaires);
+        var masque = { WebkitTextSecurity: "disc" };
+        function seConnecter() {
+          var el = document.getElementById("sycomore-pass");
+          s.sycomoreLogin(el ? el.value : "").then(function(ok) { if (ok && el) el.value = ""; });
+        }
         var estSycomore = syncBackend === "sycomore";
 
         return (
-          <Section skey="sycomore" icon="🌳" title="Sycomore" maxH={2800}>
+          <Section ctx={sectionCtx} skey="sycomore" icon="🌳" title="Sycomore" maxH={2800}>
             {estSycomore && installationRecommandee && (
               <div style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 11, color: th.warning, fontFamily: FONT_B, padding: "8px 10px", background: th.warningBg, borderRadius: th.radiusSm, marginTop: 10, border: "1px solid " + th.warning + "33", lineHeight: 1.5 }}>
                 <span style={{ flex: 1 }}>
@@ -150,26 +172,27 @@ export default function SauvegardeTab({
               {"Envoi des résultats de DS vers Sycomore pour le suivi par élève. Seuls les identifiants d'élèves et les notes sont transmis — aucun nom ne quitte ce navigateur."}
             </div>
 
-            {/* Connexion */}
+            {/* Connexion — la racine d'API est hors du formulaire et ignorée des
+                gestionnaires de mots de passe, qui la prenaient pour l'identifiant.
+                Identifiant + mot de passe forment un vrai <form> de connexion :
+                c'est ce que les gestionnaires savent reconnaître (et Entrée valide). */}
             <div style={{ marginBottom: 12 }}>
               <div style={label}>{"Racine de l'API (vide = /api sur ce serveur)"}</div>
-              <input type="text" value={s.sycomoreUrl} placeholder="http://localhost:8000"
+              <input type="text" value={s.sycomoreUrl} placeholder="http://localhost:8000" {...horsGestionnaires}
                 onChange={function(e) { s.setSycomoreUrl(e.target.value); localStorage.setItem("check_sycomore_url", e.target.value); }}
                 style={Object.assign({}, champ, { marginBottom: 8 })} />
+              <form autoComplete="on" onSubmit={function(e) { e.preventDefault(); seConnecter(); }}>
               <div style={label}>{"Identifiant Sycomore"}</div>
-              <input type="text" value={s.sycomoreUser} autoComplete="username"
+              <input type="text" name="username" value={s.sycomoreUser} autoComplete="username"
+                autoCapitalize="none" autoCorrect="off" spellCheck={false}
                 onChange={function(e) { s.setSycomoreUser(e.target.value); }}
                 style={Object.assign({}, champ, { marginBottom: 8 })} />
               <div style={label}>{"Mot de passe"}</div>
-              <input type="password" id="sycomore-pass" autoComplete="current-password"
+              <input type="password" name="password" id="sycomore-pass" autoComplete="current-password"
                 placeholder={connecte ? "déjà connecté" : ""}
                 style={Object.assign({}, champ, { marginBottom: 8 })} />
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <button disabled={s.sycomoreBusy} style={btn(!s.sycomoreBusy, true)}
-                  onClick={function() {
-                    var el = document.getElementById("sycomore-pass");
-                    s.sycomoreLogin(el ? el.value : "").then(function(ok) { if (ok && el) el.value = ""; });
-                  }}>
+                <button type="submit" disabled={s.sycomoreBusy} style={btn(!s.sycomoreBusy, true)}>
                   {s.sycomoreBusy ? "⏳…" : connecte ? "🔄 Se reconnecter" : "🔑 Se connecter"}
                 </button>
                 {connecte && <span style={{ fontSize: 11, color: th.success, fontFamily: FONT_B }}>
@@ -180,12 +203,13 @@ export default function SauvegardeTab({
                     Charger et la case "snapshots quotidiens" de l'ancienne section
                     ☁️ — la rétention est gérée par le serveur, il n'y a rien à activer. */}
                 {estSycomore && connecte && (
-                  <button onClick={loadSnapshotList} disabled={snapshotLoading}
+                  <button type="button" onClick={loadSnapshotList} disabled={snapshotLoading}
                     style={{ marginLeft: "auto", padding: "6px 12px", borderRadius: th.radiusSm, cursor: snapshotLoading ? "not-allowed" : "pointer", fontFamily: FONT_B, fontSize: 11, fontWeight: 700, background: th.surface, border: "1px solid " + th.border, color: th.text }}>
                     {snapshotLoading ? "⏳ Chargement…" : "📋 Historique des versions"}
                   </button>
                 )}
               </div>
+              </form>
             </div>
 
             {/* Phrase secrète de chiffrement — P-H2 : sourcée automatiquement depuis
@@ -198,9 +222,9 @@ export default function SauvegardeTab({
               ) : (
                 <div>
                   <div style={label}>{"Phrase secrète (chiffre la sauvegarde avant l'envoi)"}</div>
-                  <input type="password" value={s.sycomorePass} autoComplete="new-password"
+                  <input type="text" value={s.sycomorePass} {...champPhrase}
                     onChange={function(e) { s.setSycomorePass(e.target.value); localStorage.setItem("check_sycomore_passphrase", e.target.value); }}
-                    style={champ} />
+                    style={Object.assign({}, champ, masque)} />
                   <div style={{ fontSize: 10, color: th.warning, fontFamily: FONT_B, marginTop: 6, lineHeight: 1.5 }}>
                     {"⚠ Sans cette phrase, une sauvegarde envoyée sur le serveur est définitivement illisible — y compris par vous. Notez-la ailleurs."}
                   </div>
@@ -221,10 +245,10 @@ export default function SauvegardeTab({
                   {"Si un trousseau existe sur ce compte Sycomore, sa phrase déverrouille aussi la phrase secrète et le rapprochement des élèves ci-dessous — sans re-saisie."}
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <input type="password" value={s.trousseauPhraseInput} autoComplete="off"
+                  <input type="text" value={s.trousseauPhraseInput} {...champPhrase}
                     placeholder="Phrase du trousseau"
                     onChange={function(e) { s.setTrousseauPhraseInput(e.target.value); }}
-                    style={Object.assign({}, champ, { flex: 1 })} />
+                    style={Object.assign({}, champ, masque, { flex: 1 })} />
                   <button disabled={s.trousseauDeverrouillageBusy || !s.trousseauPhraseInput} style={btn(!s.trousseauDeverrouillageBusy && !!s.trousseauPhraseInput, false)}
                     onClick={s.sycomoreDeverrouillerTrousseau}>
                     {s.trousseauDeverrouillageBusy ? "⏳…" : "Déverrouiller"}
@@ -349,7 +373,7 @@ export default function SauvegardeTab({
       })()}
 
       {/* ── 💾 Sauvegarde & restauration (filet universel multi-profils) ── */}
-      <Section skey="backup" icon="💾" title="Sauvegarde & restauration">
+      <Section ctx={sectionCtx} skey="backup" icon="💾" title="Sauvegarde & restauration">
         <div style={{ fontSize: 12, color: th.textMuted, fontFamily: FONT_B, padding: "10px 0 6px", lineHeight: 1.6 }}>
           {"Filet de sécurité local, indépendant de la synchronisation GitHub. Un seul fichier JSON contient tous vos profils."}
         </div>
@@ -370,7 +394,7 @@ export default function SauvegardeTab({
 
       {/* ── 🔗 Fichier lié (Chrome/Edge uniquement) ── */}
       {linkedFileSupported && (
-        <Section skey="filelink" icon="🔗" title="Fichier lié (sauvegarde automatique)">
+        <Section ctx={sectionCtx} skey="filelink" icon="🔗" title="Fichier lié (sauvegarde automatique)">
           <div style={{ fontSize: 12, color: th.textMuted, fontFamily: FONT_B, padding: "10px 0 6px", lineHeight: 1.6 }}>
             {"Lie un fichier sur ton disque (ou un dossier synchronisé). CHECK le réécrit automatiquement à chaque modification."}
           </div>

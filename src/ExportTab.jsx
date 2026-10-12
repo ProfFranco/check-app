@@ -6,6 +6,36 @@ import { genererGabarit, genererDocumentComplet, genererDocumentsIndividuels, ge
 import { genererHtmlEleve, genererHtmlTous, genererHtmlTousPrintable, genererScriptsConversionPdf, DEFAULT_RAPPORT_CLASSE_CONFIG, genererRapportClasse } from "./utils/html";
 import { downloadFile, examAbsents, copieCorrigee } from "./utils/calculs";
 
+// Défini hors du composant, et non dans son corps : là, ce serait un nouveau
+// type de composant à chaque rendu — React démonterait puis remonterait tout
+// son contenu à chaque frappe, et le champ en cours de saisie (gabarit LaTeX,
+// commentaire du DS) perdrait le focus.
+function Section(props) {
+  var c = props.ctx;
+  var th = c.th; var FONT = c.FONT; var exportOpen = c.exportOpen; var setExportOpen = c.setExportOpen;
+  var key = props.skey;
+  var isOpen = exportOpen[key] !== false; // ouvert par défaut sauf synthèse
+  return (
+    <div style={{ background: th.card, borderRadius: th.radius, border: "1px solid " + th.border, marginBottom: 10, boxShadow: th.shadow, overflow: "hidden" }}>
+      <div onClick={function() { setExportOpen(function(prev) { var n = Object.assign({}, prev); n[key] = !isOpen; return n; }); }}
+        style={{ display: "flex", alignItems: "center", gap: 10, padding: "13px 16px", cursor: "pointer", userSelect: "none" }}>
+        <span style={{ fontSize: 16 }}>{props.icon}</span>
+        <span style={{ fontSize: 14, fontWeight: 700, fontFamily: FONT, flex: 1 }}>{props.title}</span>
+        <span style={{ fontSize: 11, color: th.textMuted, display: "inline-block", transition: "transform 0.28s ease", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>{"▼"}</span>
+      </div>
+      <div style={{
+        maxHeight: isOpen ? 2400 : 0,
+        overflow: "hidden",
+        transition: "max-height 0.38s ease",
+      }}>
+        <div style={{ borderTop: "1px solid " + th.border, padding: "0 16px 16px" }}>
+          {props.children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ExportTab({
   th, FONT, FONT_B, MONO,
   exam, et,
@@ -69,30 +99,8 @@ export default function ExportTab({
     </div>
   );
 
-  // ── Accordéon générique ─────────────────────────────────────
-  function Section(props) {
-    var key = props.skey;
-    var isOpen = exportOpen[key] !== false; // ouvert par défaut sauf synthèse
-    return (
-      <div style={{ background: th.card, borderRadius: th.radius, border: "1px solid " + th.border, marginBottom: 10, boxShadow: th.shadow, overflow: "hidden" }}>
-        <div onClick={function() { setExportOpen(function(prev) { var n = Object.assign({}, prev); n[key] = !isOpen; return n; }); }}
-          style={{ display: "flex", alignItems: "center", gap: 10, padding: "13px 16px", cursor: "pointer", userSelect: "none" }}>
-          <span style={{ fontSize: 16 }}>{props.icon}</span>
-          <span style={{ fontSize: 14, fontWeight: 700, fontFamily: FONT, flex: 1 }}>{props.title}</span>
-          <span style={{ fontSize: 11, color: th.textMuted, display: "inline-block", transition: "transform 0.28s ease", transform: isOpen ? "rotate(180deg)" : "rotate(0deg)" }}>{"▼"}</span>
-        </div>
-        <div style={{
-          maxHeight: isOpen ? 2400 : 0,
-          overflow: "hidden",
-          transition: "max-height 0.38s ease",
-        }}>
-          <div style={{ borderTop: "1px solid " + th.border, padding: "0 16px 16px" }}>
-            {props.children}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // ── Accordéon générique (défini hors du composant, cf. Section) ──
+  var sectionCtx = { th: th, FONT: FONT, exportOpen: exportOpen, setExportOpen: setExportOpen };
 
   // ── Ligne d'export ──────────────────────────────────────────
   function ExportRow(props) {
@@ -114,7 +122,7 @@ export default function ExportTab({
     <div style={{ maxWidth: 760, margin: "0 auto" }}>
 
       {/* ── 📄 Pour les élèves ── */}
-      <Section skey="eleves" icon="📄" title="Pour les élèves">
+      <Section ctx={sectionCtx} skey="eleves" icon="📄" title="Pour les élèves">
         <div style={{ padding: "8px 0 0" }}>{dsMeta}</div>
         <ExportRow
           label={"Rapport HTML — " + (htmlStudent ? htmlStudent.prenom + " " + htmlStudent.nom : "—")}
@@ -253,7 +261,7 @@ export default function ExportTab({
       </Section>
 
       {/* ── 🗂️ Pour l'enseignant ── */}
-      <Section skey="enseignant" icon="🗂️" title="Pour l'enseignant">
+      <Section ctx={sectionCtx} skey="enseignant" icon="🗂️" title="Pour l'enseignant">
         <div style={{ padding: "8px 0 0" }}>{dsMeta}</div>
         <ExportRow
           label={"Document LaTeX complet"}
@@ -493,7 +501,7 @@ export default function ExportTab({
         var totalLignes = synthese.length;
         var dsActifDejaDedans = exam && dsDansSynthese.some(function(d) { return d.examId === exam.id; });
         return (
-          <Section skey="synthese" icon="📊" title={"Synthèse multi-DS" + (totalLignes > 0 ? " · " + dsDansSynthese.length + " DS" : "")}>
+          <Section ctx={sectionCtx} skey="synthese" icon="📊" title={"Synthèse multi-DS" + (totalLignes > 0 ? " · " + dsDansSynthese.length + " DS" : "")}>
             <div style={{ fontSize: 12, color: th.textMuted, fontFamily: FONT_B, padding: "10px 0 6px" }}>
               {"CSV cumulatif · colonnes fixes : DS · Date · Nom · Prénom · Groupe · Note brute · Note normalisée · Rang · A · N · R · V"}
             </div>
