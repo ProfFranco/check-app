@@ -1453,6 +1453,9 @@ export default function App() {
   useEffect(function() { var h = function() { setWinW(window.innerWidth); }; window.addEventListener("resize", h); return function() { window.removeEventListener("resize", h); }; }, []);
   
   var isMobile = winW < 700;  var isTablet = winW < 1024 && !isMobile;  var isTouch = winW < 1024;
+  // Barre « ordinateur » trop étroite pour 7 onglets libellés + nom du DS (iPad
+  // en paysage : 1180 px) : onglets en icônes, libellé du seul onglet actif.
+  var navCompacte = winW < 1400;
   var sc = isMobile ? Math.min(uiScale, 1.1) : uiScale;
 
   // JSON save/load
@@ -2052,13 +2055,13 @@ function retirerDsSynthese(examId) {
         />
         {!isMobile && !isTablet && examNomDS && (function() {
           if (exams.length <= 1) {
-            return <span style={{ fontSize: 13, color: th.textMuted, fontFamily: FONT, fontStyle: "italic" }}>{"\u2014 " + examNomDS + (examDateDS ? " \u00B7 " + examDateDS : "")}</span>;
+            return <span title={examNomDS + (examDateDS ? " \u00B7 " + examDateDS : "")} style={{ fontSize: 13, color: th.textMuted, fontFamily: FONT, fontStyle: "italic", minWidth: 0, maxWidth: winW < 1100 ? 140 : winW < 1600 ? 200 : 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{"\u2014 " + examNomDS + (examDateDS ? " \u00B7 " + examDateDS : "")}</span>;
           }
           return (
-            <div style={{ position: "relative" }}>
+            <div style={{ position: "relative", minWidth: 0 }}>
               <button
                 onClick={function() { setShowMore(false); setShowProfileMenu(false); setShowDsMenu(function(v) { return !v; }); }}
-                style={{ background: showDsMenu ? th.accentBg : "transparent", border: "1px solid " + (showDsMenu ? th.accent + "40" : th.border), borderRadius: th.radiusSm, padding: "3px 10px", cursor: "pointer", fontFamily: FONT, fontStyle: "italic", fontSize: 13, color: showDsMenu ? th.accent : th.textMuted }}
+                style={{ background: showDsMenu ? th.accentBg : "transparent", border: "1px solid " + (showDsMenu ? th.accent + "40" : th.border), borderRadius: th.radiusSm, padding: "3px 10px", cursor: "pointer", fontFamily: FONT, fontStyle: "italic", fontSize: 13, color: showDsMenu ? th.accent : th.textMuted, maxWidth: winW < 1100 ? 140 : winW < 1600 ? 200 : 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 title="Changer de devoir">
                 {"\u2014 " + examNomDS + (examDateDS ? " \u00B7 " + examDateDS : "") + " \u25BE"}
               </button>
@@ -2084,29 +2087,31 @@ function retirerDsSynthese(examId) {
         })()}
         {exam && mode === "correct" && <span style={{ fontSize: isMobile ? 10 : 11, color: th.accent, fontWeight: 600, fontFamily: MONO, background: th.accentBg, padding: "3px 8px", borderRadius: 10, border: "1px solid " + th.accent + "25" }}>{gradedCount + "/" + presents.length}</span>}
         <div style={{ flex: 1 }} />
-        {!isMobile && !isTablet && <div style={{ display: "flex", gap: 2 }}>
+        {!isMobile && !isTablet && <div style={{ display: "flex", gap: 2, minWidth: 0, overflowX: "auto", scrollbarWidth: "none" }}>
           {navItems.map(function(nn) { return (
-            <button key={nn.id} onClick={function() { setMode(nn.id); }} style={{ display: "flex", alignItems: "center", gap: 3, padding: "6px 10px", borderRadius: th.radiusSm, cursor: "pointer", fontFamily: FONT_B, fontSize: 12, fontWeight: 600, border: "1px solid " + (mode === nn.id ? th.accent + "40" : "transparent"), background: mode === nn.id ? th.accent + "12" : "transparent", color: mode === nn.id ? th.accent : th.textMuted }}>
-              {nn.ic} {nn.l}
+            <button key={nn.id} title={nn.l} onClick={function() { setMode(nn.id); }} style={{ display: "flex", alignItems: "center", gap: 3, flexShrink: 0, padding: navCompacte ? "6px 8px" : "6px 10px", borderRadius: th.radiusSm, cursor: "pointer", fontFamily: FONT_B, fontSize: 12, fontWeight: 600, border: "1px solid " + (mode === nn.id ? th.accent + "40" : "transparent"), background: mode === nn.id ? th.accent + "12" : "transparent", color: mode === nn.id ? th.accent : th.textMuted }}>
+              {nn.ic}{(!navCompacte || mode === nn.id) && (" " + nn.l)}
             </button>
           ); })}
         </div>}
         {!isMobile && !isTablet && <div style={{ flex: 1 }} />}
         
-        {SYCOMORE_URL && <a href={SYCOMORE_URL} title={"Retour à Sycomore"}
-          style={{ ...inp, cursor: "pointer", fontSize: 13, padding: "5px 9px", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 4, color: th.textMuted }}>
-          {"\uD83C\uDF33"}{!isMobile && !isTablet && <span style={{ fontSize: 11, fontWeight: 600 }}>{"Sycomore"}</span>}
-        </a>}
-        <button onClick={function() { setShowSettings(true); }} style={{ ...inp, cursor: "pointer", fontSize: 14, padding: "5px 9px" }}>{"\u2699\uFE0F"}</button>
-        {!isMobile && !isTablet && <button onClick={saveJSON} style={{ ...inp, cursor: "pointer", fontSize: 12, padding: "5px 8px" }}>{"\uD83D\uDCBE"}</button>}
-        {!isMobile && !isTablet && <button onClick={function() { fileRef.current && fileRef.current.click(); }} style={{ ...inp, cursor: "pointer", fontSize: 12, padding: "5px 8px" }}>{"\uD83D\uDCC2"}</button>}
+        <button onClick={function() { setShowSettings(true); }} style={{ ...inp, cursor: "pointer", fontSize: 14, padding: "5px 9px", flexShrink: 0 }}>{"\u2699\uFE0F"}</button>
+        {!isMobile && !isTablet && <button onClick={saveJSON} style={{ ...inp, cursor: "pointer", fontSize: 12, padding: "5px 8px", flexShrink: 0 }}>{"\uD83D\uDCBE"}</button>}
+        {!isMobile && !isTablet && <button onClick={function() { fileRef.current && fileRef.current.click(); }} style={{ ...inp, cursor: "pointer", fontSize: 12, padding: "5px 8px", flexShrink: 0 }}>{"\uD83D\uDCC2"}</button>}
         {/* Menu ⋯ — toujours à droite, contient zoom + thème + À propos */}
-        <div style={{ position: "relative" }}>
+        <div style={{ position: "relative", flexShrink: 0 }}>
           <button onClick={function() { setShowMore(function(v) { return !v; }); }}
             style={{ ...inp, cursor: "pointer", fontSize: 16, padding: "5px 9px", background: showMore ? th.accentBg : "transparent", border: "1px solid " + (showMore ? th.accent + "40" : th.border), color: showMore ? th.accent : th.textMuted }}
             title="Plus d'options">{"⋯"}</button>
           {showMore && <div style={{ position: "absolute", right: 0, top: "100%", marginTop: 4, background: th.card, border: "1px solid " + th.border, borderRadius: th.radiusSm, boxShadow: "0 4px 16px rgba(0,0,0,0.18)", zIndex: 120, minWidth: 190, overflow: "hidden", padding: "6px 0" }} onClick={function(e) { e.stopPropagation(); }}>
             
+            {/* Retour à Sycomore — ici plutôt que dans la barre, où il prenait la
+                place des onglets sur tablette en paysage */}
+            {SYCOMORE_URL && <a href={SYCOMORE_URL} onClick={function() { setShowMore(false); }}
+              style={{ display: "flex", alignItems: "center", gap: 8, width: "100%", boxSizing: "border-box", padding: "9px 14px", borderBottom: "1px solid " + th.border, fontFamily: FONT_B, fontSize: 13, color: th.text, textDecoration: "none" }}>
+              {"\uD83C\uDF33"} {"Retour à Sycomore"}
+            </a>}
             {/* Navigation onglets — visible en mode mobile (complète la nav bas) */}
             {isMobile && <div style={{ borderBottom: "1px solid " + th.border, padding: "4px 0" }}>
               {[{ id: "prep", l: "Préparation", ic: "⚙️" }, { id: "resultats", l: "Résultats", ic: "👤" }, { id: "overview", l: "Vue d’ensemble", ic: "📋" }, { id: "export", l: "Export", ic: "📄" }, { id: "sauvegarde", l: "Sauvegarde", ic: "☁️" }].map(function(nn) { return (
