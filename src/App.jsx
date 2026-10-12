@@ -41,7 +41,7 @@ import ExportTab from "./ExportTab";
 import HelpTab from "./HelpTab";
 import SauvegardeTab from "./SauvegardeTab";
 import OverviewTab from "./OverviewTab";
-import { createSyncAdapter, syncCheck, syncPush, syncPull, getLocalSyncState, maintainSnapshots, listAvailableSnapshots, readSnapshot, contentHash } from "./utils/sync";
+import { createSyncAdapter, syncCheck, syncPush, syncPull, getLocalSyncState, maintainSnapshots, listAvailableSnapshots, readSnapshot, contentHash, resumeProfilDistant } from "./utils/sync";
 import { collectAllProfiles, restoreReplace, restoreMerge, parseBackup, validateBackup, backupFilename } from "./utils/backup";
 import { isFileLinkSupported, displayName, saveHandle, loadHandle, clearHandle, queryPermission, requestPermission, pickSaveFile, writeToLinkedFile } from "./utils/filelink";
 import { lireTrousseauPartage, ecrireTrousseauPartage } from "./utils/sharedTrousseau";
@@ -84,7 +84,7 @@ const MONO = FONT_MONO;
 // syncConfig porte le backend actif et les identifiants des deux backends.
 // Ses champs sont lus individuellement dans les deps du useMemo ci-dessous :
 // passer l'objet lui-même recréerait l'adapter à chaque rendu.
-function useSyncStatus({ buildAppState, activeProfileId, syncConfig, restoreState, dbLoaded, dailySnapshot }) {
+function useSyncStatus({ buildAppState, activeProfileId, profileName, syncConfig, restoreState, dbLoaded, dailySnapshot }) {
   var _status = useState("checking"); var setStatus = _status[1]; var status = _status[0];
   var _remoteMeta = useState(null); var setRemoteMeta = _remoteMeta[1]; var remoteMeta = _remoteMeta[0];
   var _lastSyncAt = useState(null); var setLastSyncAt = _lastSyncAt[1]; var lastSyncAt = _lastSyncAt[0];
@@ -179,7 +179,7 @@ function useSyncStatus({ buildAppState, activeProfileId, syncConfig, restoreStat
     inFlightRef.current = true;
     setStatus("pushing");
     var state = buildAppState();
-    return syncPush(adapter, state, activeProfileId, options).then(function(result) {
+    return syncPush(adapter, state, activeProfileId, Object.assign({}, options, { profileName: profileName })).then(function(result) {
       if (result.conflict) {
         setStatus("conflict");
       } else {
@@ -522,6 +522,8 @@ export default function App() {
   var _sycomoreBusy = useState(false); var setSycomoreBusy = _sycomoreBusy[1]; var sycomoreBusy = _sycomoreBusy[0];
   var _sycomoreMsg = useState(null); var setSycomoreMsg = _sycomoreMsg[1]; var sycomoreMsg = _sycomoreMsg[0];
   var _sycomoreClasses = useState([]); var setSycomoreClasses = _sycomoreClasses[1]; var sycomoreClasses = _sycomoreClasses[0];
+  var _profilsDistants = useState(null); var setProfilsDistants = _profilsDistants[1]; var profilsDistants = _profilsDistants[0];
+  var _profilsDistantsBusy = useState(false); var setProfilsDistantsBusy = _profilsDistantsBusy[1]; var profilsDistantsBusy = _profilsDistantsBusy[0];
   var _sycomoreClasseId = useState(""); var setSycomoreClasseId = _sycomoreClasseId[1]; var sycomoreClasseId = _sycomoreClasseId[0];
   var _sycomoreAppariement = useState(null); var setSycomoreAppariement = _sycomoreAppariement[1]; var sycomoreAppariement = _sycomoreAppariement[0];
   // sycomoreMap : seul état Sycomore persisté en base (données métier du profil).
@@ -922,6 +924,7 @@ export default function App() {
     // c'est ce qui garantit qu'aucun nom d'élève récupérable n'atteint le serveur.
     buildAppState: buildPersistedState,
     activeProfileId: activeProfileId,
+    profileName: (profiles.find(function(p) { return p.id === activeProfileId; }) || {}).name,
     syncConfig: {
       backend: syncBackend,
       pat: githubPat, repo: githubRepo,
@@ -1171,6 +1174,54 @@ export default function App() {
       .finally(function() {
         setTrousseauDeverrouillageBusy(false);
       });
+  }
+
+  // Profils présents sur le serveur mais absents de cet appareil. Les
+  // identifiants de profil étant tirés au hasard par chaque appareil, c'est
+  // le seul moyen pour un iPad de retrouver le profil créé sur le Mac. Nom et
+  // contenu sont lus en déchiffrant la dernière version de chaque profil.
+  function sycomoreChercherProfilsDistants() {
+    if (!sycomoreToken || !sycomorePass) return;
+    var adpt = createSyncAdapter({ backend: "sycomore", apiBase: sycomoreUrl, token: sycomoreToken, passphrase: sycomorePass, deviceName: deviceName });
+    setProfilsDistantsBusy(true);
+    setSycomoreMsg(null);
+    adpt.listProfiles().then(function(liste) {
+      var locaux = {};
+      profiles.forEach(function(p) { locaux[p.id] = true; });
+      return Promise.all(liste.filter(function(p) { return !locaux[p.profil_check_id]; }).map(function(p) {
+        var base = { id: p.profil_check_id, appareil: p.device_name, date: p.created_at };
+        return adpt.pull(p.profil_check_id)
+          .then(function(r) { return Object.assign(base, resumeProfilDistant(r && r.snapshot)); })
+          .catch(function() { return Object.assign(base, { illisible: true }); });
+      }));
+    }).then(function(res) {
+      setProfilsDistants(res);
+    }).catch(function(e) {
+      setSycomoreMsg({ type: "error", texte: e.authRequired ? "Session expirée — reconnectez-vous."
+        : (e.status === 404 || e.status === 405) ? "Le serveur Sycomore ne connaît pas encore cette fonction : il doit être mis à jour."
+        : (e.message || String(e)) });
+    }).finally(function() {
+      setProfilsDistantsBusy(false);
+    });
+  }
+
+  // Ajoute à cet appareil un profil du serveur, sous SON identifiant, puis
+  // bascule dessus : la synchro (jamais poussé ici + version distante) y voit
+  // un remote-ahead et récupère les données d'elle-même. Calqué sur
+  // switchProfile, qui ne peut pas servir tel quel : il enregistrerait la
+  // liste des profils de ce rendu-ci, sans celui qu'on vient d'ajouter.
+  function rejoindreProfilDistant(p) {
+    if (profiles.some(function(x) { return x.id === p.id; })) return;
+    var nom = p.nom || ("Profil Sycomore " + p.id.slice(0, 4));
+    var newProfiles = profiles.concat([{ id: p.id, name: nom, createdAt: Date.now() }]);
+    saveDB(buildPersistedState(), activeProfileId);
+    setProfiles(newProfiles);
+    setActiveProfileId(p.id);
+    saveMeta({ profiles: newProfiles, activeId: p.id });
+    resetAppState();
+    setDeviceName(getLocalSyncState(p.id).deviceName);
+    setProfilsDistants(function(prev) { return (prev || []).filter(function(x) { return x.id !== p.id; }); });
+    setSycomoreMsg({ type: "ok", texte: "✓ « " + nom + " » ajouté à cet appareil — récupération des données…" });
   }
 
   function sycomoreDefinirMapping(studentId, etudiantId) {
@@ -3179,6 +3230,9 @@ function retirerDsSynthese(examId) {
             trousseauDeverrouillageBusy: trousseauDeverrouillageBusy,
             sycomoreDeverrouillerTrousseau: sycomoreDeverrouillerTrousseau,
             sycomoreDefinirMapping: sycomoreDefinirMapping,
+            profilsDistants: profilsDistants, profilsDistantsBusy: profilsDistantsBusy,
+            sycomoreChercherProfilsDistants: sycomoreChercherProfilsDistants,
+            rejoindreProfilDistant: rejoindreProfilDistant,
             sycomorePousserSynthese: sycomorePousserSynthese,
             students: students,
             examNomDS: examNomDS,

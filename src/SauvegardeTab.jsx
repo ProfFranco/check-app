@@ -232,6 +232,53 @@ export default function SauvegardeTab({
               )}
             </div>
 
+            {/* Profils du serveur absents de cet appareil — chaque appareil tire
+                au hasard l'identifiant de ses profils : sans cette liste, un
+                iPad ne peut pas retrouver le profil créé sur le Mac. */}
+            {estSycomore && connecte && (
+              <div style={{ marginBottom: 12, paddingTop: 10, borderTop: "1px solid " + th.border }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: th.text, fontFamily: FONT_B, flex: 1 }}>
+                    {"📥 Profils enregistrés sur Sycomore"}
+                  </div>
+                  <button type="button" onClick={s.sycomoreChercherProfilsDistants} disabled={s.profilsDistantsBusy || !s.sycomorePass}
+                    style={btn(!s.profilsDistantsBusy && !!s.sycomorePass, false)}>
+                    {s.profilsDistantsBusy ? "⏳…" : s.profilsDistants ? "↻ Actualiser" : "🔍 Chercher"}
+                  </button>
+                </div>
+                <div style={{ fontSize: 10, color: th.textMuted, fontFamily: FONT_B, marginBottom: 8, lineHeight: 1.5 }}>
+                  {"Pour reprendre ici un profil créé sur un autre appareil (Mac → iPad) : il est ajouté avec le même identifiant, et la synchronisation récupère ses données."}
+                </div>
+                {s.profilsDistants && s.profilsDistants.length === 0 && (
+                  <div style={{ fontSize: 11, color: th.success, fontFamily: FONT_B }}>{"✓ Tous les profils du serveur sont déjà sur cet appareil."}</div>
+                )}
+                {(s.profilsDistants || []).map(function(p) {
+                  var details = [];
+                  if (p.date) details.push("envoyé le " + new Date(p.date + (/[zZ]|[+-]\d\d:?\d\d$/.test(p.date) ? "" : "Z")).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + (p.appareil ? " depuis " + p.appareil : ""));
+                  if (!p.illisible) details.push(p.nbDS + " DS · " + p.nbEleves + " élève(s)" + (p.dernierDS ? " · " + p.dernierDS : ""));
+                  return (
+                    <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", marginBottom: 6, borderRadius: th.radiusSm, border: "1px solid " + th.border, background: th.surface }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: th.text, fontFamily: FONT_B }}>
+                          {p.illisible ? "Profil illisible" : (p.nom || "Profil sans nom")}
+                          <span style={{ fontWeight: 400, color: th.textDim, marginLeft: 6, fontSize: 10 }}>{p.id}</span>
+                        </div>
+                        <div style={{ fontSize: 10, color: p.illisible ? th.warning : th.textMuted, fontFamily: FONT_B, marginTop: 2 }}>
+                          {p.illisible ? "Impossible à déchiffrer avec la phrase secrète de cet appareil." : details.join(" — ")}
+                        </div>
+                      </div>
+                      {!p.illisible && (
+                        <button type="button" onClick={function() { s.rejoindreProfilDistant(p); }}
+                          style={Object.assign({}, btn(true, true), { flexShrink: 0 })}>
+                          {"Ajouter à cet appareil"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Déverrouillage direct du trousseau (P-H2) : uniquement quand CHECK est
                 connecté à Sycomore mais que le store partagé est vide sur cet appareil
                 (Sycomore n'y a jamais tourné). Non bloquant — le reste de la section

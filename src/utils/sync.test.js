@@ -10,7 +10,7 @@
 import assert from "assert";
 import { webcrypto } from "crypto";
 import { TextDecoder, TextEncoder } from "util";
-import { contentHash, createSyncAdapter, diagnoseSyncStatus, isForeignVersion, syncCheck, syncPush } from "./sync";
+import { contentHash, createSyncAdapter, diagnoseSyncStatus, isForeignVersion, resumeProfilDistant, syncCheck, syncPush } from "./sync";
 
 // jsdom n'expose ni WebCrypto ni TextEncoder/TextDecoder (cf. crypto.test.js) :
 // rustine d'environnement de test uniquement, les navigateurs les fournissent.
@@ -296,4 +296,49 @@ test("syncPush: SHA GitHub hérité → poussé comme un premier envoi (expected
   headSycomore(1);
   const apres = await syncCheck(createSyncAdapter(SYCO_CONFIG), ETAT_PLEIN, "p1");
   assert.strictEqual(apres.status, "synced");
+});
+
+// ─── Découverte des profils du serveur ──────────────────────────
+
+test("adapter sycomore: listProfiles interroge /api/check-sync avec le jeton", async function() {
+  const calls = mockFetch(function() {
+    return { json: function() { return Promise.resolve([{ profil_check_id: "mac00001", version: 3, device_name: "MacBook", created_at: "2026-10-11T08:00:00" }]); } };
+  });
+  const liste = await createSyncAdapter(SYCO_CONFIG).listProfiles();
+  assert.strictEqual(calls[0].url, "/api/check-sync");
+  assert.strictEqual(calls[0].options.headers.Authorization, "Bearer jeton-test");
+  assert.strictEqual(liste[0].profil_check_id, "mac00001");
+});
+
+test("adapter sycomore: listProfiles sur un serveur pas encore à jour → erreur avec statut", async function() {
+  mockFetch(function() { return { ok: false, status: 405 }; });
+  await assert.rejects(
+    function() { return createSyncAdapter(SYCO_CONFIG).listProfiles(); },
+    function(err) { return err.status === 405; }
+  );
+});
+
+test("syncPush: le nom du profil voyage dans _syncMeta", async function() {
+  poserEtatLocal("p1", null, null);
+  let envoye = null;
+  const adapter = {
+    backend: "sycomore",
+    head: function() { return Promise.resolve({ version: null }); },
+    push: function(pid, snap) { envoye = snap; return Promise.resolve({ ok: true, newVersion: "1" }); },
+  };
+  await syncPush(adapter, ETAT_PLEIN, "p1", { profileName: "MP2I 2026" });
+  assert.strictEqual(envoye._syncMeta.profileName, "MP2I 2026");
+  // Hors du hash : renommer un profil ne doit pas créer de « modifications locales »
+  assert.strictEqual(envoye._syncMeta.contentHash, contentHash(ETAT_PLEIN));
+});
+
+test("resumeProfilDistant: nom, volume et DS actif, sans nom d'élève", function() {
+  const r = resumeProfilDistant({
+    _syncMeta: { profileName: "MP2I 2026" },
+    exams: [{ id: "e1", nomDS: "DS 1" }, { id: "e2", nomDS: "DS 2 Thermo" }],
+    activeExamId: "e2",
+    students: [{ id: "s1", nom: "Curie" }, { id: "s2" }],
+  });
+  assert.deepStrictEqual(r, { nom: "MP2I 2026", nbDS: 2, nbEleves: 2, dernierDS: "DS 2 Thermo" });
+  assert.deepStrictEqual(resumeProfilDistant(null), { nom: null, nbDS: 0, nbEleves: 0, dernierDS: null });
 });

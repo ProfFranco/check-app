@@ -196,6 +196,20 @@ function sycomoreAdapter(config) {
       return { ok: true, newVersion: String(data.version) };
     },
 
+    // Profils présents sur le serveur (GET /check-sync) : seul moyen pour un
+    // nouvel appareil de découvrir l'identifiant d'un profil créé ailleurs.
+    // Le serveur ne renvoie que des métadonnées ; nom et contenu se lisent
+    // en déchiffrant la dernière version (pull).
+    async listProfiles() {
+      const r = await request(root, { headers });
+      if (!r.ok) {
+        const err = new Error("PROFILS " + r.status);
+        err.status = r.status;
+        throw err;
+      }
+      return await r.json();
+    },
+
     // Snapshots : le serveur versionne et purge lui-même (rétention 30),
     // il n'y a donc pas d'équivalent de maintainSnapshots à appeler ici.
     async listSnapshots(profileId) {
@@ -334,6 +348,9 @@ export async function syncPush(adapter, localState, profileId, options) {
       pushedBy: deviceId,
       pushedByName: deviceName,
       contentHash: hash,
+      // Nom du profil, pour qu'un autre appareil le reconnaisse dans la
+      // liste des profils du serveur (chiffré avec le reste du snapshot).
+      profileName: options.profileName || undefined,
     },
   });
 
@@ -357,6 +374,22 @@ export async function syncPush(adapter, localState, profileId, options) {
   }
 
   return result;
+}
+
+// Résumé lisible d'un snapshot déchiffré, pour la liste des profils du
+// serveur : nom (absent des snapshots poussés avant son ajout), volume, DS
+// actif. Ne lit aucun nom d'élève.
+export function resumeProfilDistant(snapshot) {
+  const s = snapshot || {};
+  const meta = s._syncMeta || {};
+  const exams = Array.isArray(s.exams) ? s.exams : [];
+  const actif = exams.find(function(e) { return e.id === s.activeExamId; }) || exams[exams.length - 1] || null;
+  return {
+    nom: meta.profileName || null,
+    nbDS: exams.length,
+    nbEleves: Array.isArray(s.students) ? s.students.length : 0,
+    dernierDS: actif ? (actif.nomDS || actif.name || null) : null,
+  };
 }
 
 export async function syncPull(adapter, profileId) {
