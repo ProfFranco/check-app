@@ -59,6 +59,11 @@ const SPLASH_IMG = process.env.PUBLIC_URL + "/logos/splash.png";
 // domaine n'est pas Sycomore : le bouton n'y apparaît alors pas du tout.
 const SYCOMORE_URL = process.env.REACT_APP_SYCOMORE_URL || "";
 
+// Écran tactile, indépendamment de la largeur : un iPad en paysage dépasse
+// 1024 px et passe pour un ordinateur (isTouch est fondé sur winW), alors que
+// ses champs numériques n'ont pas de petites flèches. Constant sur la session.
+const ECRAN_TACTILE = typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(any-pointer: coarse)").matches;
+
 var PROFILE_COLORS = ["#8B7355","#534AB7","#0F6E56","#A32D2D","#185FA5"];
 
 // ─── Raccourcis ──────────────────────────────────────────────────
@@ -2407,9 +2412,11 @@ function retirerDsSynthese(examId) {
                               {q.items.map(function(it, iIdx) { return (
                                 <div key={it.id} style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 2 }}>
                                   <span style={{ color: th.textDim, fontSize: 8 }}>{"\u2022"}</span>
-                                  <input value={it.label} onChange={function(e) { updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "label"], e.target.value)); }} style={{ ...inp, flex: 1, fontSize: 11, padding: "2px 6px" }} placeholder="Description..." />
-                                  <input value={it.hint || ""} onChange={function(e) { updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "hint"], e.target.value)); }} style={{ ...inp, flex: 1, fontSize: 10, padding: "2px 6px", color: th.textMuted, fontStyle: "italic" }} placeholder={"Indice de correction\u2026"} />
+                                  <input value={it.label} onChange={function(e) { updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "label"], e.target.value)); }} style={{ ...inp, flex: 1, minWidth: 0, fontSize: 11, padding: "2px 6px" }} placeholder="Description..." />
+                                  <input value={it.hint || ""} onChange={function(e) { updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "hint"], e.target.value)); }} style={{ ...inp, flex: 1, minWidth: 0, fontSize: 10, padding: "2px 6px", color: th.textMuted, fontStyle: "italic" }} placeholder={"Indice de correction\u2026"} />
+                                  {ECRAN_TACTILE && <button onClick={function() { var m = Math.max(0, Math.abs(parseFloat(it.points) || 0) - 0.5); updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "points"], it.negative ? -m : m)); }} title={"0,5 pt de moins"} style={{ ...inp, width: 30, height: 30, padding: 0, fontSize: 16, lineHeight: 1, cursor: "pointer", color: th.textMuted, flexShrink: 0 }}>{"\u2212"}</button>}
                                   <input type="number" step="0.5" min={it.negative ? undefined : 0} max={it.negative ? 0 : undefined} value={it.points} onChange={function(e) { var v = parseFloat(e.target.value) || 0; if (it.negative && v > 0) v = -v; if (!it.negative && v < 0) v = 0; updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "points"], v)); }} style={{ ...inp, width: 44, fontSize: 11, fontFamily: MONO, textAlign: "center", color: it.negative ? th.negText : th.accent, padding: "2px 3px" }} />
+                                  {ECRAN_TACTILE && <button onClick={function() { var m = Math.abs(parseFloat(it.points) || 0) + 0.5; updateExam(updPath(exam, ["exercises", exIdx, "questions", qIdx, "items", iIdx, "points"], it.negative ? -m : m)); }} title={"0,5 pt de plus"} style={{ ...inp, width: 30, height: 30, padding: 0, fontSize: 16, lineHeight: 1, cursor: "pointer", color: th.textMuted, flexShrink: 0 }}>{"+"}</button>}
                                   <button onClick={function() { var n = deepClone(exam); n.exercises[exIdx].questions[qIdx].items[iIdx].negative = !it.negative; if (!it.negative && (parseFloat(it.points) || 0) > 0) n.exercises[exIdx].questions[qIdx].items[iIdx].points = -(parseFloat(it.points) || 0); if (it.negative && (parseFloat(it.points) || 0) < 0) n.exercises[exIdx].questions[qIdx].items[iIdx].points = -(parseFloat(it.points) || 0); updateExam(n); }} title={it.negative ? "Item n\u00E9gatif (cliquer pour rendre positif)" : "Rendre n\u00E9gatif"} style={{ background: it.negative ? th.negBg : "none", border: "1px solid " + (it.negative ? th.negBorder : th.border), borderRadius: 3, color: it.negative ? th.negText : th.textDim, cursor: "pointer", fontSize: 9, padding: "1px 5px", fontWeight: 700 }}>{"\u2212"}</button>
                                   <button onClick={function() { askConfirm("l\u2019item \u00AB\u00A0" + (it.label || "sans nom") + "\u00A0\u00BB", function() { delAt(exIdx, qIdx, iIdx); }); }} style={{ background: "none", border: "none", color: th.textDim, cursor: "pointer", fontSize: 9 }}>{"\u2715"}</button>
                                 </div>
