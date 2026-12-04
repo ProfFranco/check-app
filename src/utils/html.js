@@ -17,7 +17,7 @@
 
 import { COMPETENCES, ETABLISSEMENT } from "../config/settings";
 import {
-  gradeKey, treatedKey,
+  gradeKey, treatedKey, estNonTraitee,
   questionScore, exerciseScore, bonusCompletPoints,
   studentTotal, examTotal,
   notesParCompetence, malusTotal,
@@ -38,6 +38,7 @@ export const DEFAULT_HTML_CONFIG = {
   competences: "grid",   // "grid" | "row" | "none"
   commentaire: true,
   detailExercices: true,
+  nonTraitees: true,     // questions non traitées : affichées (HTML et LaTeX)
   bareme: false,
   baremeLatex: true,
   articleTextes: null,   // surcharges des banques de l'article de classe LaTeX
@@ -555,12 +556,11 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
   var br = p.radius + "px";
   var html = sectionTitle("Détail par exercice", p);
 
+  var avecNonTraitees = cfg.nonTraitees !== false;
+
   exam.exercises.forEach(function(ex, exIdx) {
-    var aTraiteEx = ex.questions.some(function(q) {
-      return q.items.some(function(it) { return grades[gradeKey(student.id, it.id)]; })
-        || grades[treatedKey(student.id, q.id)];
-    });
-    if (!aTraiteEx) return;
+    // Option décochée : un exercice sans aucune question traitée est masqué
+    if (!avecNonTraitees && ex.questions.every(function(q) { return estNonTraitee(grades, student.id, q); })) return;
 
     // ── Calculs exercice ──
     var sc = exerciseScore(grades, student.id, ex, bonusCompletConfig, clampQuestion);
@@ -576,10 +576,7 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
 
     // Nombre de copies : élèves ayant traité au moins une question de cet exercice
     var nbCopies = presents.filter(function(s) {
-      return ex.questions.some(function(q) {
-        return q.items.some(function(it) { return grades[gradeKey(s.id, it.id)]; })
-          || grades[treatedKey(s.id, q.id)];
-      });
+      return ex.questions.some(function(q) { return !estNonTraitee(grades, s.id, q); });
     }).length;
 
     var exRatio = sc.total > 0 ? sc.earned / sc.total : 0;
@@ -612,19 +609,15 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
     // ── Lignes de questions ──
     var tbodyRows = '';
     ex.questions.forEach(function(q) {
-      var aTraite = q.items.some(function(it) { return grades[gradeKey(student.id, it.id)]; })
-        || grades[treatedKey(student.id, q.id)];
-      if (!aTraite) return;
+      var nonTraitee = estNonTraitee(grades, student.id, q);
+      if (!avecNonTraitees && nonTraitee) return;
 
       var qsc = questionScore(grades, student.id, q, clampQuestion);
       var qMax = q.items.reduce(function(s, it) {
         return it.negative ? s : s + (parseFloat(it.points) || 0);
       }, 0);
 
-      var nbTraitants = presents.filter(function(s) {
-        return q.items.some(function(it) { return grades[gradeKey(s.id, it.id)]; })
-          || grades[treatedKey(s.id, q.id)];
-      }).length;
+      var nbTraitants = presents.filter(function(s) { return !estNonTraitee(grades, s.id, q); }).length;
       var obtTotal = presents.reduce(function(s, st) {
         return s + q.items.reduce(function(ss, it) {
           return it.negative ? ss : ss + (grades[gradeKey(st.id, it.id)] ? (parseFloat(it.points) || 0) : 0);
@@ -636,7 +629,7 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
       var estDifficile   = tauxTraitement < seuilDifficile;
       var estPiege       = tauxTraitement >= 50 && tauxReussite < seuilPiege;
       var pctReussite    = qsc.total > 0 ? (qsc.earned / qsc.total) * 100 : 0;
-      var etoile         = (estDifficile && pctReussite >= seuilReussite) ? " ✨" : "";
+      var etoile         = (!nonTraitee && estDifficile && pctReussite >= seuilReussite) ? " ✨" : "";
       var piegeMark      = (ft && ft.questionPiege && estPiege) ? " ⚠️" : "";
       var bonusMark      = q.bonus ? " 🎁" : "";
 
@@ -665,7 +658,7 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
 
       // Lien audio (si activé)
       var qLabelHtml;
-      if (cfg.soundLinksEnabled && cfg.soundBaseUrl) {
+      if (cfg.soundLinksEnabled && cfg.soundBaseUrl && !nonTraitee) {
         var audioUrl = cfg.soundBaseUrl + buildAudioFilename(cfg.nomDS, cfg.studentNom, ex.title, q.label, cfg.soundAudioExt || "webm");
         qLabelHtml = '<a href="' + audioUrl + '" target="_blank" style="color:' + p.accent + ';text-decoration:none;border-bottom:1px solid ' + p.accent + '44;">' + esc(q.label) + '</a>';
       } else {
@@ -674,8 +667,9 @@ function blocDetailExercices(student, exam, grades, remarks, presents, allRemarq
 
       // Barre de score par question (56 px de large, 4 px de haut)
       var scoreBarW = Math.round(qRatio * 56);
-      var scoreCellHtml =
-        '<div style="display:flex;align-items:center;gap:6px;">' +
+      var scoreCellHtml = nonTraitee
+        ? '<span style="font-family:' + p.labelFont + ';font-size:11px;font-style:italic;color:' + p.textMuted + ';white-space:nowrap;">Non traitée</span>'
+        : '<div style="display:flex;align-items:center;gap:6px;">' +
           '<div style="width:56px;height:4px;background:' + p.border + ';border-radius:99px;overflow:hidden;flex:none;">' +
             '<div style="width:' + scoreBarW + 'px;height:100%;background:' + noteColor + ';border-radius:99px;"></div>' +
           '</div>' +
@@ -787,9 +781,14 @@ function blocBareme(student, exam, grades, cfg, p) {
   var items = [];
   exam.exercises.forEach(function(ex) {
     ex.questions.forEach(function(q) {
-      var aTraite = q.items.some(function(it) { return grades[gradeKey(student.id, it.id)]; })
-        || grades[treatedKey(student.id, q.id)];
-      if (!aTraite) return;
+      if (estNonTraitee(grades, student.id, q)) {
+        if (cfg.nonTraitees !== false) items.push({
+          exTitle: ex.title, qLabel: q.label, bonus: q.bonus, label: "Non traitée",
+          earned: 0, total: questionScore(grades, student.id, q).total,
+          isBonusComplet: false, nonTraitee: true,
+        });
+        return;
+      }
       q.items.forEach(function(it) {
         var itChecked = !!grades[gradeKey(student.id, it.id)];
         if (it.negative && !itChecked) return;
@@ -829,6 +828,7 @@ function blocBareme(student, exam, grades, cfg, p) {
       lastEx = it.exTitle;
     }
     var check = it.negative ? "− " : (it.earned > 0 ? "✓ " : "· ");
+    var obtenu = it.nonTraitee ? "—" : (it.isBonusComplet ? "+" : "") + fmt1(it.earned);
     var earnColor = it.negative ? p.negText : (it.earned > 0 ? p.success : p.textDim);
     var itemLabelColor = it.negative ? p.negText : p.textMuted;
     var itemLabel = it.isBonusComplet
@@ -836,11 +836,11 @@ function blocBareme(student, exam, grades, cfg, p) {
       : check + '[Q.' + esc(it.qLabel) + (it.bonus ? " 🎁" : "") + '] ' + esc(it.label);
     var itemStyle = it.isBonusComplet
       ? 'padding:2px 8px;border-bottom:1px solid ' + p.border + '44;font-size:10px;color:' + p.success + ';font-weight:700;'
-      : 'padding:2px 8px;border-bottom:1px solid ' + p.border + '44;font-size:10px;color:' + itemLabelColor + ';';
+      : 'padding:2px 8px;border-bottom:1px solid ' + p.border + '44;font-size:10px;color:' + itemLabelColor + ';' + (it.nonTraitee ? 'font-style:italic;' : '');
     html += '<tr>' +
       '<td style="' + itemStyle + '">' + itemLabel + '</td>' +
       '<td style="padding:2px 8px;border-bottom:1px solid ' + p.border + '44;text-align:center;font-family:monospace;">' + (it.isBonusComplet ? '+' : '') + fmt1(it.total) + '</td>' +
-      '<td style="padding:2px 8px;border-bottom:1px solid ' + p.border + '44;text-align:center;font-family:monospace;color:' + earnColor + ';font-weight:700;">' + (it.isBonusComplet ? '+' : '') + fmt1(it.earned) + '</td>' +
+      '<td style="padding:2px 8px;border-bottom:1px solid ' + p.border + '44;text-align:center;font-family:monospace;color:' + earnColor + ';font-weight:700;">' + obtenu + '</td>' +
       '</tr>';
   });
   return html + '</tbody></table>';
@@ -904,9 +904,7 @@ export function genererHtmlEleve(opts) {
     exam.exercises.forEach(function(ex) {
       ex.questions.forEach(function(q) {
         if (q.competences.indexOf(c.id) < 0) return;
-        var qTraitee = grades[treatedKey(student.id, q.id)]
-          || q.items.some(function(it) { return grades[gradeKey(student.id, it.id)]; });
-        if (qTraitee) {
+        if (!estNonTraitee(grades, student.id, q)) {
           maxT += q.items.reduce(function(s, it) { return s + (parseFloat(it.points) || 0); }, 0);
           q.items.forEach(function(it) {
             if (grades[gradeKey(student.id, it.id)]) obt += parseFloat(it.points) || 0;

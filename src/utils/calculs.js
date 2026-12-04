@@ -61,6 +61,16 @@ export function questionScore(grades, studentId, question, clampQuestion) {
   return { earned, total, treated: wasTreated };
 }
 
+/**
+ * Question non traitée : aucun item coché (positif ou négatif) et case
+ * « traitée (0 pt) » non cochée. Ne dépend pas du score : une question
+ * ramenée à 0 par écrêtage reste traitée. Règle partagée par les exports.
+ */
+export function estNonTraitee(grades, studentId, question) {
+  if (grades[treatedKey(studentId, question.id)]) return false;
+  return !(question.items || []).some(function(it) { return grades[gradeKey(studentId, it.id)]; });
+}
+
 
 /**
  * Calcule le bonus "exercice complet" pour un élève sur un exercice.

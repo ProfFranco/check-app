@@ -676,6 +676,15 @@ export default function SettingsModal({
                   </label>); })}
               </div>}
 
+              {/* ── Commun HTML + LaTeX ── */}
+              <label style={{ display: "flex", alignItems: "center", gap: 7, marginTop: 12, marginBottom: 12, cursor: "pointer", fontSize: 11, fontFamily: FONT_B, color: htmlConfig.nonTraitees !== false ? th.text : th.textMuted }}>
+                <input type="checkbox"
+                  checked={htmlConfig.nonTraitees !== false}
+                  onChange={function(e) { setHtmlConfig(Object.assign({}, htmlConfig, { nonTraitees: e.target.checked })); }}
+                />
+                {"Afficher les questions non traitées (rapports HTML et LaTeX)"}
+              </label>
+
               {/* ── HTML ── */}
               {SectionHeader("html", "🌐", "Export HTML")}
               {exportOpen.html && <div style={{ marginBottom: 16 }}>

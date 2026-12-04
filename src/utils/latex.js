@@ -16,7 +16,7 @@
 import { COMPETENCES, REMARQUES, ETABLISSEMENT, DEFAULT_FEATURES } from "../config/settings";
 import {
   studentTotal, examTotal, noteSur20,
-  questionScore, exerciseScore, bonusCompletPoints,
+  questionScore, exerciseScore, bonusCompletPoints, estNonTraitee,
   ratioJustesse, ratioEfficacite,
   notesParCompetence, countMalusRemarks, malusTotal,
   competencePct, compColor, examTotalWeighted,
@@ -161,6 +161,7 @@ export function genererRapportEleve({
   bonusCompletConfig, clampQuestion = true,
   features,
   baremeLatex = true,
+  nonTraitees = true,
 }) {
   var ft = features || { competences: true, coefficients: true, questionBonus: true, bonusComplet: true, malusAuto: true, questionPiege: true };
   const et = examTotal(exam);
@@ -293,11 +294,15 @@ export function genererRapportEleve({
   // ── Blocs par exercice (table + histogramme) ──
   var legendeEmise = false;
   exam.exercises.forEach((ex) => {
+    // Option décochée : un exercice sans aucune question traitée est masqué
+    if (!nonTraitees && ex.questions.every(q => estNonTraitee(grades, student.id, q))) return;
+
     const exT = ex.questions.reduce((s, q) =>
       s + q.items.reduce((si, it) => it.negative ? si : si + (parseFloat(it.points) || 0), 0), 0);
     const copies = presents.filter(s =>
-      ex.questions.some(q => q.items.some(it => grades[`${s.id}__${it.id}`]))).length;
-    if (copies === 0) return;
+      ex.questions.some(q => !estNonTraitee(grades, s.id, q))).length;
+    // Barème affiché dans le titre : hors bonus, comme le total du DS
+    const exBareme = exerciseScore(grades, student.id, ex).total;
 
     const enotes = presents.map(s => exerciseScore(grades, s.id, ex, bonusCompletConfig).earned);
     const emoy = enotes.reduce((a, b) => a + b, 0) / enotes.length;
@@ -323,35 +328,31 @@ export function genererRapportEleve({
     }
 
     // Bloc exercice : tcolorbox titré, tableau tabularray à gauche, histo à droite
-    tex += `\\begin{tcolorbox}[breakable, title={${escapeTex(ex.title)}\\hfill\\normalfont\\bfseries ${num(stuExScore)}\\,/\\,${num(exT)}},\n`;
+    tex += `\\begin{tcolorbox}[breakable, title={${escapeTex(ex.title)}\\hfill\\normalfont\\bfseries ${num(stuExScore)}\\,/\\,${num(exBareme)}},\n`;
     tex += `  colframe=accent!70!black, colback=accent!3, boxrule=0.6pt, arc=3pt,\n`;
     tex += `  fonttitle=\\bfseries\\sffamily, coltitle=white, colbacktitle=accent!75!black]\n`;
     tex += `\\noindent\\begin{minipage}[t]{0.52\\linewidth}\n`;
     tex += `\\vspace{0pt}\n`;
-    tex += `\\begin{tblr}{colspec={Q[l,wd=1.5cm]Q[c,wd=1.7cm]Q[c,wd=1.5cm]X[l]},\n`;
+    tex += `\\begin{tblr}{colspec={Q[l,wd=1.5cm]Q[c,wd=1.7cm]Q[c,wd=1.9cm]X[l]},\n`;
     tex += `  row{1}={font=\\bfseries\\footnotesize}, row{odd}={bg=black!3},\n`;
     tex += `  rowsep=2pt, hline{1,2,Z}={0.4pt,black!40}}\n`;
     tex += `Q. & Comp. & Note & Commentaire \\\\\n`;
 
     ex.questions.forEach(q => {
       const sc = questionScore(grades, student.id, q, clampQuestion);
-      const aTraite = q.items.some(it => grades[`${student.id}__${it.id}`])
-        || grades["treated_" + student.id + "_" + q.id];
-      if (!aTraite) return;
+      const nonTraitee = estNonTraitee(grades, student.id, q);
+      if (!nonTraitees && nonTraitee) return;
 
       // Question difficile ? (traitée par moins de seuilDifficile% des présents)
-      const nbTraitants = presents.filter(s =>
-        q.items.some(it => grades[`${s.id}__${it.id}`])
-        || grades["treated_" + s.id + "_" + q.id]
-      ).length;
+      const nbTraitants = presents.filter(s => !estNonTraitee(grades, s.id, q)).length;
       const tauxTraitement = presents.length > 0 ? (nbTraitants / presents.length) * 100 : 0;
       const estDifficile = tauxTraitement < seuilDifficile;
-      const estPiege = tauxTraitement >= 50 && sc.total > 0 && (sc.earned / sc.total) * 100 < (seuilPiege || 30);
+      const estPiege = !nonTraitee && tauxTraitement >= 50 && sc.total > 0 && (sc.earned / sc.total) * 100 < (seuilPiege || 30);
 
       // Marqueur ✨ : question difficile ET réussie par l'élève (score >= seuilReussite%)
       const pctReussite = sc.total > 0 ? (sc.earned / sc.total) * 100 : 0;
       const estReussie = pctReussite >= seuilReussite;
-      const marqueurEtoile = estDifficile && estReussie ? " \\textbf{$\\bigstar$}" : "";
+      const marqueurEtoile = !nonTraitee && estDifficile && estReussie ? " \\textbf{$\\bigstar$}" : "";
       const marqueurPiege = (ft.questionPiege && estPiege) ? " \\textbf{$\\triangle$}" : "";
 
       // Marqueur question bonus (dague : † )
@@ -359,16 +360,19 @@ export function genererRapportEleve({
 
       const bold = estDifficile ? "\\bfseries " : estPiege ? "\\color{orange}\\bfseries " : "";
       const remKey = `${student.id}__${q.id}`;
+      const noteTex = nonTraitee
+        ? "{\\scriptsize\\itshape Non trait\\'ee}"
+        : `${num(sc.earned)}/${num(sc.total)}`;
 
       // Ligne question dans le tableau
       var qLabelTex;
-      if (soundLinksEnabled && soundBaseUrl) {
+      if (soundLinksEnabled && soundBaseUrl && !nonTraitee) {
         var audioUrl = soundBaseUrl + buildAudioFilename(nomDS, student.nom, ex.title, q.label, soundAudioExt || "webm");
         qLabelTex = `\\href{${audioUrl}}{\\textcolor{blue!50!black}{${escapeTex(q.label)}}}`;
       } else {
         qLabelTex = escapeTex(q.label);
       }
-      tex += `${bold}${qLabelTex}${marqueurBonus}${marqueurEtoile}${marqueurPiege} & ${encodeCompetences(q.competences)} & ${num(sc.earned)}/${num(sc.total)} & ${encodeRemarks(remarks[remKey], allRemarques)} \\\\\n`;
+      tex += `${bold}${qLabelTex}${marqueurBonus}${marqueurEtoile}${marqueurPiege} & ${encodeCompetences(q.competences)} & ${noteTex} & ${encodeRemarks(remarks[remKey], allRemarques)} \\\\\n`;
 
 
     });
@@ -409,12 +413,17 @@ export function genererRapportEleve({
     tex += `\\end{tcolorbox}\n\n`;
   });
 
-  // ── Barème détaillé global — toutes questions traitées, en 2 colonnes ──
+  // ── Barème détaillé global — toutes les questions ──
   const tousItems = exam.exercises.flatMap(ex => {
     const qItems = ex.questions.flatMap(q => {
-      const aTraite = q.items.some(it => grades[`${student.id}__${it.id}`])
-        || grades["treated_" + student.id + "_" + q.id];
-      if (!aTraite) return [];
+      if (estNonTraitee(grades, student.id, q)) {
+        if (!nonTraitees) return [];
+        return [{
+          exTitle: ex.title, qLabel: q.label, bonus: q.bonus,
+          earned: 0, total: questionScore(grades, student.id, q).total,
+          isBonusComplet: false, nonTraitee: true,
+        }];
+      }
       return q.items
         .filter(it => !it.negative || !!grades[`${student.id}__${it.id}`])
         .map(it => ({
@@ -457,6 +466,9 @@ export function genererRapportEleve({
       }
       if (it.isBonusComplet) {
         tex += `{\\footnotesize \\textcolor{green!50!black}{\\textbf{$\\bigstar$\\ ${escapeTex(it.label)}}}} & {\\footnotesize +${num(it.total)}} & {\\footnotesize \\textcolor{green!50!black}{+${num(it.earned)}}} \\\\\n`;
+      } else if (it.nonTraitee) {
+        const bonusMark = it.bonus ? " {\\small$\\dagger$}" : "";
+        tex += `{\\footnotesize \\phantom{$\\surd$}\\ [Q.${escapeTex(it.qLabel)}${bonusMark}] \\textit{Non trait\\'ee}} & {\\footnotesize ${num(it.total)}} & {\\footnotesize --} \\\\\n`;
       } else if (it.negative) {
         tex += `{\\footnotesize \\textcolor{red!60!black}{$-$\\ [Q.${escapeTex(it.qLabel)}] ${escapeTex(it.label)}}} & {\\footnotesize \\textcolor{red!60!black}{${num(it.total, 1)}}} & {\\footnotesize \\textcolor{red!60!black}{${num(it.earned, 1)}}} \\\\\n`;
       } else {
@@ -483,6 +495,7 @@ export function genererDocumentComplet({
   bonusCompletConfig, clampQuestion = true,
   features,
   baremeLatex = true,
+  nonTraitees = true,
 }) {
   const presents = students.filter(s => !absents[s.id]);
 
@@ -503,6 +516,7 @@ export function genererDocumentComplet({
       bonusCompletConfig, clampQuestion,
       features,
       baremeLatex,
+      nonTraitees,
     });
   }
 
@@ -523,6 +537,7 @@ export function genererDocumentsIndividuels({
   bonusCompletConfig, clampQuestion = true,
   features,
   baremeLatex = true,
+  nonTraitees = true,
 }) {
   const presents = students.filter(s => !absents[s.id]);
   const { rankMap, stats } = _buildRankAndStats(presents, getNote20);
@@ -542,6 +557,7 @@ export function genererDocumentsIndividuels({
         bonusCompletConfig, clampQuestion,
         features,
         baremeLatex,
+        nonTraitees,
       }) +
       `\\end{document}\n`;
     return { filename, content };

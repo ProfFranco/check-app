@@ -31,7 +31,7 @@ import {
 import { genererGabarit, genererDocumentComplet, genererDocumentsIndividuels, genererScriptCompilation } from "./utils/latex";
 import { genererHtmlEleve, genererHtmlTous, DEFAULT_HTML_CONFIG, DEFAULT_RAPPORT_CLASSE_CONFIG, genererRapportClasse } from "./utils/html";
 import { renderStarMap, createAnimatedStarMap } from "./utils/starmap";
-import { apparierIdentites, buildAudioFilename, dateIsoDepuisSaisie, deshydraterEtat, messageRefusSycomore, rattacherEleve, rehydraterEtat } from "./utils/helpers";
+import { apparierIdentites, buildAudioFilename, dateIsoDepuisSaisie, deshydraterEtat, messageRefusSycomore, rattacherEleve, rehydraterEtat, trierParDate } from "./utils/helpers";
 import { loadDB, saveDB, loadMeta, saveMeta, initProfiles, profileDBName, openNamedDB } from "./utils/db";
 import { RadarChart, MiniRadarEx, Histo, PBar, ProgressionChart, ProgressionRadar } from "./components/Charts";
 import AudioRecorder from "./components/AudioRecorder";
@@ -465,7 +465,7 @@ export default function App() {
   var _showDebug = useState(false); var setShowDebug = _showDebug[1]; var showDebug = _showDebug[0];
   var _csvConfig = useState({ sep: ";", dec: ",", cols: { rang: true, nom: true, prenom: true, absent: true, note: true, noteNorm: true, groupe: false, competences: false, malus: false } }); var setCsvConfig = _csvConfig[1]; var csvConfig = _csvConfig[0];
   var _htmlPresets = useState([]); var setHtmlPresets = _htmlPresets[1]; var htmlPresets = _htmlPresets[0];
-  var _htmlConfig = useState({ theme: "light", noteNorm: true, noteBrute: false, rang: true, statsEleve: { justesse: true, efficacite: true, malus: true }, statsClasse: { moy: true, minMax: true, sigma: false }, competences: "grid", commentaire: true, detailExercices: true, bareme: false, histogramme: true, starMap: false, baremeLatex: true, articleTextes: null }); var setHtmlConfig = _htmlConfig[1]; var htmlConfig = _htmlConfig[0];  var _htmlStudentId = useState(null); var setHtmlStudentId = _htmlStudentId[1]; var htmlStudentId = _htmlStudentId[0];
+  var _htmlConfig = useState({ theme: "light", noteNorm: true, noteBrute: false, rang: true, statsEleve: { justesse: true, efficacite: true, malus: true }, statsClasse: { moy: true, minMax: true, sigma: false }, competences: "grid", commentaire: true, detailExercices: true, nonTraitees: true, bareme: false, histogramme: true, starMap: false, baremeLatex: true, articleTextes: null }); var setHtmlConfig = _htmlConfig[1]; var htmlConfig = _htmlConfig[0];  var _htmlStudentId = useState(null); var setHtmlStudentId = _htmlStudentId[1]; var htmlStudentId = _htmlStudentId[0];
   var _commentaireDS = useState({}); var setCommentaireDS = _commentaireDS[1]; var commentaireDS = _commentaireDS[0];
   var _rapportClasseConfig = useState(DEFAULT_RAPPORT_CLASSE_CONFIG); var setRapportClasseConfig = _rapportClasseConfig[1]; var rapportClasseConfig = _rapportClasseConfig[0];
   var _soundLinksEnabled = useState(false); var setSoundLinksEnabled = _soundLinksEnabled[1]; var soundLinksEnabled = _soundLinksEnabled[0];
@@ -1675,7 +1675,7 @@ function telechargerSynthese() {
   var header = ["DS", "Date", "Nom", "Prénom", "Groupe",
                 "Note Brute", "Note Normalisée", "Rang",
                 "A", "N", "R", "V"].join(sep);
-  var rows = synthese.map(function(row) {
+  var rows = trierParDate(synthese, function(r) { return r.dsDate; }).map(function(row) {
     return [
       row.dsNom, row.dsDate, row.nom, row.prenom, row.groupe,
       row.noteBrute.toFixed(2), row.noteNorm.toFixed(2), String(row.rang),
@@ -3109,13 +3109,11 @@ function retirerDsSynthese(examId) {
           var selId = progressionStudentId || (progStudents[0] ? progStudents[0].id : null);
           // Données de l'élève sélectionné : une entrée par DS (trié par date)
           var examIds = [];
-          synthese.forEach(function(r) { if (examIds.indexOf(r.examId) < 0) examIds.push(r.examId); });
-          // Trier les examIds par dsDate
-          examIds.sort(function(a, b) {
-            var ra = synthese.find(function(r) { return r.examId === a; });
-            var rb = synthese.find(function(r) { return r.examId === b; });
-            if (!ra || !rb) return 0;
-            return (ra.dsDate || "").localeCompare(rb.dsDate || "");
+          var sansDate = [];
+          trierParDate(synthese, function(r) { return r.dsDate; }).forEach(function(r) {
+            if (examIds.indexOf(r.examId) >= 0) return;
+            examIds.push(r.examId);
+            if (!dateIsoDepuisSaisie(r.dsDate)) sansDate.push(r.dsNom || "DS sans nom");
           });
           var progData = examIds.map(function(eid) {
             var rowEleve = synthese.find(function(r) { return r.examId === eid && r.studentId === selId; });
@@ -3158,6 +3156,9 @@ function retirerDsSynthese(examId) {
                     : <ProgressionChart data={progData} th={th} />
                 }
               </div>
+              {sansDate.length > 0 && <div style={{ marginTop: 6, fontSize: 11, color: th.warning, fontFamily: FONT_B }}>
+                {"⚠ Sans date lisible, placé(s) en fin : " + sansDate.join(", ") + " — renseignez la date puis ajoutez de nouveau le DS à la synthèse."}
+              </div>}
             </div>
           );
         })()}
@@ -3489,6 +3490,11 @@ function retirerDsSynthese(examId) {
         {"☁ Garder la locale"}
       </button>
     </div>
+    {/* Annuler : ferme sans rien modifier. Le statut reste « conflit » (aucun envoi auto),
+        le heartbeat ne rouvre pas la modale ; la pastille de synchro permet d'y revenir. */}
+    <button onClick={function() { setShowConflictModal(false); }} style={{ display: "block", width: "100%", marginTop: 8, padding: "8px 12px", borderRadius: th.radiusSm, cursor: "pointer", fontFamily: FONT_B, fontSize: 12, fontWeight: 700, background: "transparent", border: "1px solid " + th.border, color: th.text }}>
+      {"Annuler — ne rien modifier"}
+    </button>
   </div>
 </div>}
 

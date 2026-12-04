@@ -5,6 +5,8 @@
 import { genererGabarit, genererDocumentComplet, genererDocumentsIndividuels, genererScriptCompilation, genererArticleClasse } from "./utils/latex";
 import { genererHtmlEleve, genererHtmlTous, genererHtmlTousPrintable, genererScriptsConversionPdf, DEFAULT_RAPPORT_CLASSE_CONFIG, genererRapportClasse } from "./utils/html";
 import { downloadFile, examAbsents, copieCorrigee } from "./utils/calculs";
+import { dateIsoDepuisSaisie, trierParDate } from "./utils/helpers";
+import { examsPrecedents } from "./utils/statsClasse";
 
 // Défini hors du composant, et non dans son corps : là, ce serait un nouveau
 // type de composant à chaque rendu — React démonterait puis remonterait tout
@@ -209,6 +211,7 @@ export default function ExportTab({
               bonusCompletConfig: bonusCompletConfig, clampQuestion: clampQuestion,
               features: ft,
               baremeLatex: htmlConfig.baremeLatex !== false,
+              nonTraitees: htmlConfig.nonTraitees !== false,
             });
             var doc = docs.find(function(d) { return d.filename.indexOf(
               (htmlStudent.nom + "_" + htmlStudent.prenom).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 30)
@@ -236,6 +239,7 @@ export default function ExportTab({
                 bonusCompletConfig: bonusCompletConfig, clampQuestion: clampQuestion,
                 features: ft,
                 baremeLatex: htmlConfig.baremeLatex !== false,
+                nonTraitees: htmlConfig.nonTraitees !== false,
               });
               var script = genererScriptCompilation(examNomDS);
               var el = document.createElement("script");
@@ -281,6 +285,7 @@ export default function ExportTab({
               bonusCompletConfig: bonusCompletConfig, clampQuestion: clampQuestion,
               features: ft,
               baremeLatex: htmlConfig.baremeLatex !== false,
+              nonTraitees: htmlConfig.nonTraitees !== false,
             });
             downloadFile(tex, "CR_" + (examNomDS || "DS") + ".tex", "text/x-tex");
           }}
@@ -408,11 +413,10 @@ export default function ExportTab({
               {(function() {
                 var tirages = (rapportClasseConfig && rapportClasseConfig.tirages) || {};
                 var tirage = tirages[activeExamId] || 0;
-                var idxExam = (exams || []).findIndex(function(x) { return x.id === exam.id; });
-                var nbDsPrec = idxExam > 0 ? exams.slice(0, idxExam).filter(function(x) {
+                var nbDsPrec = examsPrecedents(exams || [], exam.id).filter(function(x) {
                   var abs = examAbsents(absentsAll || {}, x.id);
                   return students.some(function(st) { return !abs[st.id] && copieCorrigee(grades, st.id, x); });
-                }).length : 0;
+                }).length;
                 var incomplet = corriges.length < presents.length;
                 function changerTirage(t) {
                   var n = Object.assign({}, tirages);
@@ -496,7 +500,7 @@ export default function ExportTab({
               result.push({ examId: row.examId, dsNom: row.dsNom, dsDate: row.dsDate, nb: synthese.filter(function(r) { return r.examId === row.examId; }).length });
             }
           });
-          return result;
+          return trierParDate(result, function(d) { return d.dsDate; });
         })();
         var totalLignes = synthese.length;
         var dsActifDejaDedans = exam && dsDansSynthese.some(function(d) { return d.examId === exam.id; });
@@ -512,6 +516,8 @@ export default function ExportTab({
                   <div key={d.examId} style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 0", borderBottom: "1px solid " + th.border + "44" }}>
                     <span style={{ fontSize: 11, fontWeight: 700, fontFamily: FONT_B, color: th.text, flex: 1 }}>{d.dsNom || "—"}</span>
                     {d.dsDate && <span style={{ fontSize: 10, color: th.textMuted, fontFamily: FONT_B }}>{d.dsDate}</span>}
+                    {!dateIsoDepuisSaisie(d.dsDate) && <span style={{ fontSize: 10, color: th.warning, fontFamily: FONT_B }}
+                      title="Classé en fin de liste. Renseignez la date du DS (jj/mm/aaaa), puis ajoutez-le de nouveau à la synthèse.">{d.dsDate ? "⚠ date illisible" : "⚠ sans date"}</span>}
                     <span style={{ fontSize: 10, fontFamily: MONO, color: th.textDim }}>{d.nb + " él."}</span>
                     <button onClick={function() { retirerDsSynthese(d.examId); }}
                       style={{ background: "none", border: "none", color: th.textDim, cursor: "pointer", fontSize: 11, padding: "0 2px" }}

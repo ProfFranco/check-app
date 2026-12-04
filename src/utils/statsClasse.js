@@ -16,6 +16,7 @@ import {
   questionScore, exerciseScore, ratioJustesse, ratioEfficacite,
   copieCorrigee, notesDS,
 } from "./calculs";
+import { trierParDate } from "./helpers";
 
 // Rang maximal des co-auteurs honoraires (ex-aequo inclus)
 export const RANG_COAUTEURS = 5;
@@ -225,15 +226,19 @@ export function statsDS({ exam, students, grades, absents, groupes, remarks, mal
   };
 }
 
+/** DS antérieurs à examId, par date (sans date lisible : en fin, ordre de la liste) */
+export function examsPrecedents(exams, examId) {
+  const tries = trierParDate(exams, e => e.dateDS);
+  const idx = tries.findIndex(e => e.id === examId);
+  return idx <= 0 ? [] : tries.slice(0, idx);
+}
+
 /**
- * Statistiques des DS qui précèdent examId dans la liste des DS du profil
- * (ordre du tableau : dateDS est du texte libre), limitées à ceux qui ont
- * au moins une copie corrigée. Du plus ancien au plus récent.
+ * Statistiques des DS qui précèdent examId (cf. examsPrecedents), limitées à
+ * ceux qui ont au moins une copie corrigée. Du plus ancien au plus récent.
  */
 export function serieDS({ exams, examId, students, grades, absents, groupes, remarks, malusManuel, allRemarques }) {
-  const idx = exams.findIndex(e => e.id === examId);
-  if (idx <= 0) return [];
-  return exams.slice(0, idx)
+  return examsPrecedents(exams, examId)
     .map(exam => statsDS({ exam, students, grades, absents, groupes, remarks, malusManuel, allRemarques }))
     .filter(st => st.nCorriges > 0);
 }

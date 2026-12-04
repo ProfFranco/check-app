@@ -20,8 +20,7 @@ import {
   exercisePctAbsolute, exercisePctRelative,
   countMalusRemarks, malusAuto, malusTotal,
   normaliser,
-  importCSV,
-} from "./calculs";
+  importCSV, estNonTraitee } from "./calculs";
 
 import { REMARQUES } from "../config/settings";
 
@@ -756,5 +755,19 @@ describe("Notes d'un DS (notesDS)", function() {
     expect(notesDS(EXAM, [], GRADES, st)).toEqual({});
     var r = notesDS(EXAM, [{ id: "s1" }], GRADES, st);
     expect(r.s1.brut).toBeCloseTo(16, 6);
+  });
+});
+
+// ─── Question non traitée ────────────────────────────────────────
+describe("estNonTraitee", function() {
+  var q = { id: "qn", items: [{ id: "p", points: 2 }, { id: "m", points: -1, negative: true }] };
+  test("aucun item coché ni marqueur", function() {
+    expect(estNonTraitee({}, "s", q)).toBe(true);
+  });
+  test("marqueur « traité 0 pt » ou item (même négatif) coché", function() {
+    var marque = {}; marque[treatedKey("s", "qn")] = true;
+    var neg = {}; neg[gradeKey("s", "m")] = true;
+    expect(estNonTraitee(marque, "s", q)).toBe(false);
+    expect(estNonTraitee(neg, "s", q)).toBe(false);
   });
 });

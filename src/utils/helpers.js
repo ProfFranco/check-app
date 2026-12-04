@@ -227,6 +227,23 @@ export function dateIsoDepuisSaisie(saisie) {
 }
 
 /**
+ * Trie une liste par date de DS (texte libre, cf. dateIsoDepuisSaisie), de la
+ * plus ancienne à la plus récente. Sans date lisible : en fin de liste, dans
+ * l'ordre d'origine. Retourne une copie.
+ */
+export function trierParDate(liste, lireDate) {
+  return (liste || [])
+    .map(function(el, i) { return { el: el, i: i, iso: dateIsoDepuisSaisie(lireDate(el)) || "" }; })
+    .sort(function(a, b) {
+      if (a.iso === b.iso) return a.i - b.i;
+      if (!a.iso) return 1;
+      if (!b.iso) return -1;
+      return a.iso < b.iso ? -1 : 1;
+    })
+    .map(function(x) { return x.el; });
+}
+
+/**
  * Message lisible pour un refus 422 de l'API Sycomore. Le serveur en produit
  * deux sortes, que CHECK confondait :
  *   - detail tableau : validation FastAPI (format d'un champ refusé) ;

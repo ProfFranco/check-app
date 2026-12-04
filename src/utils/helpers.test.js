@@ -18,8 +18,7 @@ import {
   messageRefusSycomore,
   optionsRattachement,
   rattacherEleve,
-  rehydraterEtat,
-} from "./helpers";
+  rehydraterEtat, trierParDate } from "./helpers";
 
 // ─── cleIdentite ─────────────────────────────────────────────────
 
@@ -296,4 +295,13 @@ test("optionsRattachement: triées par nom, ligne de l'élève qui porte déjà 
   const opts = optionsRattachement(trousseau, { y: 1, z: 3 }, students);
   assert.deepStrictEqual(opts.map(function(o) { return o.label; }), ["Arago François", "Curie Marie", "Dirac Paul"]);
   assert.deepStrictEqual(opts.map(function(o) { return o.ligne; }), [null, 2, null]);
+});
+
+// ─── Tri des DS par date ─────────────────────────────────────────
+describe("trierParDate", function() {
+  test("ordre chronologique réel, sans date à la fin dans l'ordre d'origine", function() {
+    var d = ["", "05/11/2026", "bientôt", "12/09/2026", "2026-10-10"];
+    expect(trierParDate(d, function(x) { return x; }))
+      .toEqual(["12/09/2026", "2026-10-10", "05/11/2026", "", "bientôt"]);
+  });
 });
