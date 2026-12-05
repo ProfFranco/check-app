@@ -26,7 +26,7 @@ import {
   notesParCompetence, competencePct,
   exercisePctAbsolute, exercisePctRelative,
   countMalusRemarks, malusAuto, malusTotal,
-  importCSV, downloadFile, treatedKey, validateState, absentKey, examAbsents, notesDS
+  importCSV, downloadFile, treatedKey, validateState, absentKey, examAbsents, notesDS, creerGelNorm
 } from "./utils/calculs";
 import { genererGabarit, genererDocumentComplet, genererDocumentsIndividuels, genererScriptCompilation } from "./utils/latex";
 import { genererHtmlEleve, genererHtmlTous, DEFAULT_HTML_CONFIG, DEFAULT_RAPPORT_CLASSE_CONFIG, genererRapportClasse } from "./utils/html";
@@ -36,6 +36,7 @@ import { loadDB, saveDB, loadMeta, saveMeta, initProfiles, profileDBName, openNa
 import { RadarChart, MiniRadarEx, Histo, PBar, ProgressionChart, ProgressionRadar } from "./components/Charts";
 import AudioRecorder from "./components/AudioRecorder";
 import DebugModal from "./components/DebugModal";
+import GelNormalisation from "./components/GelNormalisation";
 import SettingsModal from "./SettingsModal";
 import ExportTab from "./ExportTab";
 import HelpTab from "./HelpTab";
@@ -1494,6 +1495,35 @@ export default function App() {
   function getNote20(sid) { var e = normData.map[sid]; return e ? e.norm : 0; }
   function getBrut20(sid) { var e = normData.map[sid]; return e ? e.brut : 0; }
   var isNorm = activeExamSettings.normMethod !== "none";
+
+  // ─── Normalisation figée (exam.settings.normGel) ─────────────────
+  function enregistrerGel(gel) {
+    var nouveaux = exams.map(function(ex) {
+      if (ex.id !== exam.id) return ex;
+      var s = Object.assign({}, DEFAULT_EXAM_SETTINGS, ex.settings || {});
+      if (gel) s.normGel = gel; else delete s.normGel;
+      return Object.assign({}, ex, { settings: s });
+    });
+    setExams(nouveaux);
+    // Sauvegarde immédiate : le gel doit survivre à un reload
+    saveDB(buildPersistedState({ exams: nouveaux }), activeProfileId);
+  }
+
+  var gelProps = {
+    normMethod: activeExamSettings.normMethod,
+    gel: activeExamSettings.normGel || null,
+    nbCorriges: corriges.length,
+    nbPresents: presents.length,
+    onFiger: function() {
+      if (!exam || !corriges.length || !isNorm) return;
+      enregistrerGel(creerGelNorm(exam, corriges, grades, activeExamSettings, groupes, remarks, malusManuel, allRemarquesBase, new Date().toLocaleDateString("fr-FR")));
+    },
+    onDefiger: function() {
+      if (!window.confirm("Défiger la normalisation de ce DS ?\nLes notes de toute la classe seront recalculées sur les copies actuelles et pourront différer des notes rendues.")) return;
+      enregistrerGel(null);
+    },
+    th: th, FONT_B: FONT_B,
+  };
   function fmt1(n) { return (Math.round(n * 10) / 10).toFixed(1); }
 
   var inp = { background: th.card, border: "1px solid " + th.border, color: th.text, borderRadius: 4, padding: "4px 8px", fontSize: 13, fontFamily: FONT_B, outline: "none" };
@@ -2557,11 +2587,13 @@ function retirerDsSynthese(examId) {
             <RadarChart compValues={cpVals} exAbsValues={eAbsVals} exRelValues={eRelVals} size={105} dark={dark} />
             <div style={{ textAlign: "right", minWidth: 70 }}>
               <div style={{ fontFamily: MONO, fontSize: 24, fontWeight: 700, color: curNote >= 14 ? th.success : curNote >= 10 ? th.warning : th.danger }}>{curNote.toFixed(1)}<span style={{ fontSize: 11, color: th.textDim }}>/20</span></div>
-              {isNorm && <div style={{ fontFamily: MONO, fontSize: 11, color: th.textDim }}>{"brut " + curBrut.toFixed(1)}</div>}
+              {isNorm && <div style={{ fontFamily: MONO, fontSize: 11, color: th.textDim }}>{(activeExamSettings.normGel ? "🔒 " : "") + "brut " + curBrut.toFixed(1)}</div>}
               <div style={{ fontFamily: MONO, fontSize: 12, color: th.textDim }}>{stuTot + "/" + et + " pts"}</div>
             </div>
             <div onClick={function() { if (si < students.length - 1) { setSi(si + 1); setEi(0); } }} style={{ fontSize: 18, color: si === students.length - 1 ? th.textDim : th.textMuted, cursor: "pointer", padding: "0 4px", userSelect: "none" }}>{"\u25B8"}</div>
           </div>
+
+          <GelNormalisation {...gelProps} />
 
           {/* Competences */}
           {ft.competences && <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>
@@ -3274,6 +3306,7 @@ function retirerDsSynthese(examId) {
           syncDailySnapshot={syncDailySnapshot} setSyncDailySnapshot={setSyncDailySnapshot}
           loadSnapshotList={loadSnapshotList} snapshotLoading={snapshotLoading}
           getNote20={getNote20} getBrut20={getBrut20}
+          gelProps={gelProps}
           exportCSV={exportCSV}
           nomFichierSynthese={nomFichierSynthese}
           exporterVersSynthese={exporterVersSynthese}
@@ -3639,6 +3672,7 @@ function retirerDsSynthese(examId) {
         activeExamNom={activeExam ? (activeExam.nomDS || activeExam.name || "DS sans nom") : ""}
         onExamSetting={setExamSetting}
         onResetExamSettings={resetExamSettings}
+        gelProps={gelProps}
         defaultSeuilsComp={defaultSeuilsComp} setDefaultSeuilsComp={setDefaultSeuilsComp}
         defaultNormMethod={defaultNormMethod} setDefaultNormMethod={setDefaultNormMethod}
         defaultNormParams={defaultNormParams} setDefaultNormParams={setDefaultNormParams}

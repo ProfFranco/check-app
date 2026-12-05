@@ -371,11 +371,14 @@ function normInv(p) {
  * - affine_max       : { maxCible, sigmaCible }
  * - gaussienne       : { moyenneCible, sigmaCible }
  */
-export function normaliser(notes, method, params) {
+export function normaliser(notes, method, params, reference) {
   if (method === "none" || !notes.length) return notes;
 
-  const moy = notes.reduce((a, b) => a + b, 0) / notes.length;
-  const max = Math.max(...notes);
+  // reference (normalisation figée) : population sur laquelle moyenne, max et
+  // écart-type sont mesurés ; par défaut, les notes elles-mêmes
+  const ref = reference && reference.length ? reference : notes;
+  const moy = ref.reduce((a, b) => a + b, 0) / ref.length;
+  const max = Math.max(...ref);
 
   if (method === "proportional") {
     if (moy === 0) return notes;
@@ -388,7 +391,7 @@ export function normaliser(notes, method, params) {
   }
 
   if (method === "affine") {
-    const sigma = Math.sqrt(notes.reduce((s, n) => s + (n - moy) ** 2, 0) / notes.length);
+    const sigma = Math.sqrt(ref.reduce((s, n) => s + (n - moy) ** 2, 0) / ref.length);
     if (sigma === 0) return notes.map(() => params.moyenneCible);
     return notes.map(n => clamp(
       params.moyenneCible + params.sigmaCible * (n - moy) / sigma, 0, 20
@@ -398,7 +401,7 @@ export function normaliser(notes, method, params) {
   if (method === "affine_max") {
     // Point fixe = max : le meilleur obtient exactement maxCible
     // Pente identique a l'affine classique : sigmaCible / sigma
-    const sigma = Math.sqrt(notes.reduce((s, n) => s + (n - moy) ** 2, 0) / notes.length);
+    const sigma = Math.sqrt(ref.reduce((s, n) => s + (n - moy) ** 2, 0) / ref.length);
     if (sigma === 0) return notes.map(() => params.maxCible || 20);
     const mc = params.maxCible || 20;
     return notes.map(n => clamp(
@@ -421,6 +424,51 @@ export function normaliser(notes, method, params) {
   return notes;
 }
 
+// ─── Normalisation figée ─────────────────────────────────────────
+//
+// settings.normGel = { date, method, params, notes: { studentId: [avant, après] } }
+// On fige la règle, pas les notes : une copie retouchée reçoit une nouvelle
+// note selon la même règle, les autres copies ne bougent pas.
+
+/** Photographie la normalisation en cours d'un DS (mêmes arguments que notesDS) */
+export function creerGelNorm(exam, corriges, grades, settings, groupes, remarks, malusManuel, allRemarques, date) {
+  const { preNorm } = _avantNormalisation(exam, corriges, grades, settings, groupes, remarks, malusManuel, allRemarques);
+  const normee = normaliser(preNorm, settings.normMethod, settings.normParams);
+  const points = {};
+  corriges.forEach((s, i) => { points[s.id] = [preNorm[i], normee[i]]; });
+  return { date: date, method: settings.normMethod, params: Object.assign({}, settings.normParams), notes: points };
+}
+
+/**
+ * Gaussienne figée (règle non paramétrique) : interpolation linéaire entre les
+ * copies figées voisines, prolongée vers (0, 0) et (20, 20). Croissante.
+ */
+function interpolerGel(x, points) {
+  const tries = points.slice().sort((a, b) => (a[0] - b[0]) || (a[1] - b[1]));
+  const egaux = tries.filter(p => Math.abs(p[0] - x) < 1e-9);
+  if (egaux.length) return egaux[egaux.length - 1][1];
+  const dessous = tries.filter(p => p[0] < x);
+  const dessus = tries.filter(p => p[0] > x);
+  const bas = dessous.length ? dessous[dessous.length - 1] : [Math.min(0, x), 0];
+  const haut = dessus.length ? dessus[0] : [Math.max(20, x), 20];
+  if (haut[0] === bas[0]) return bas[1];
+  return clamp(bas[1] + (x - bas[0]) / (haut[0] - bas[0]) * (haut[1] - bas[1]), 0, 20);
+}
+
+/** Applique une normalisation figée aux notes avant normalisation */
+export function normaliserGele(preNorm, ids, gel) {
+  const points = Object.keys(gel.notes).map(id => gel.notes[id]);
+  if (gel.method !== "gaussienne") {
+    return normaliser(preNorm, gel.method, gel.params, points.map(p => p[0]));
+  }
+  return preNorm.map((x, i) => {
+    const fige = gel.notes[ids[i]];
+    // Copie inchangée : exactement la note figée (y compris entre ex aequo)
+    if (fige && Math.abs(fige[0] - x) < 1e-9) return fige[1];
+    return interpolerGel(x, points);
+  });
+}
+
 // ─── Notes d'un DS (pipeline complet) ────────────────────────────
 
 /** Copie corrigée : au moins un item coché ou une case "traitée" sur le DS */
@@ -441,6 +489,17 @@ export function copieCorrigee(grades, studentId, exam) {
 export function notesDS(exam, corriges, grades, settings, groupes, remarks, malusManuel, allRemarques) {
   const map = {};
   if (!exam || !corriges.length) return map;
+  const { raw20, preNorm, getMT } = _avantNormalisation(exam, corriges, grades, settings, groupes, remarks, malusManuel, allRemarques);
+  const normed = settings.normGel && settings.normMethod !== "none"
+    ? normaliserGele(preNorm, corriges.map(s => s.id), settings.normGel)
+    : normaliser(preNorm, settings.normMethod, settings.normParams);
+  const final2 = settings.malusMode === "apres" ? normed.map((nn, i) => clamp(nn * (1 - getMT(corriges[i].id) / 100), 0, 20)) : normed;
+  corriges.forEach((s, i) => { map[s.id] = { brut: raw20[i], norm: final2[i] }; });
+  return map;
+}
+
+/** Notes /20 avant normalisation (tiers-temps, malus « avant ») */
+function _avantNormalisation(exam, corriges, grades, settings, groupes, remarks, malusManuel, allRemarques) {
   const etW = examTotalWeighted(exam);
   const tt = (groupes && groupes.tt) || [];
   const raw20 = corriges.map(s => {
@@ -452,10 +511,7 @@ export function notesDS(exam, corriges, grades, settings, groupes, remarks, malu
   });
   const getMT = sid => malusTotal(remarks || {}, sid, exam, settings.malusPaliers, malusManuel || {}, allRemarques);
   const preNorm = settings.malusMode === "avant" ? raw20.map((nn, i) => clamp(nn * (1 - getMT(corriges[i].id) / 100), 0, 20)) : raw20;
-  const normed = normaliser(preNorm, settings.normMethod, settings.normParams);
-  const final2 = settings.malusMode === "apres" ? normed.map((nn, i) => clamp(nn * (1 - getMT(corriges[i].id) / 100), 0, 20)) : normed;
-  corriges.forEach((s, i) => { map[s.id] = { brut: raw20[i], norm: final2[i] }; });
-  return map;
+  return { raw20: raw20, preNorm: preNorm, getMT: getMT };
 }
 
 // ─── Import CSV d'élèves ─────────────────────────────────────────

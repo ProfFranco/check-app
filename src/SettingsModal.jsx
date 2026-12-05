@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react";
 import { REMARQUES, TT_GROUPE, DEFAULT_EXAM_SETTINGS } from "./config/settings";
 import { DEFAULT_HTML_CONFIG } from "./utils/html";
+import GelNormalisation from "./components/GelNormalisation";
 import { ARTICLE_TEXTES_EDITABLES } from "./utils/latex";
 import { setDeviceName } from "./utils/sync";
 
@@ -44,6 +45,7 @@ export default function SettingsModal({
   githubRepo, setGithubRepo,
   syncBackend, setSyncBackend,
   deviceName, setDeviceNameLocal, activeProfileId,
+  gelProps,
   onClose,
   onSave,
   onOpenDebug,
@@ -287,9 +289,9 @@ export default function SettingsModal({
             { id: "gaussienne",       label: "Gaussienne",                         info: "Chaque note est transformée selon sa position dans la distribution (quantiles gaussiens)." },
           ];
 
-          function NormControls(nm, np, radioName, onMethod, onParams) {
+          function NormControls(nm, np, radioName, onMethod, onParams, bloque) {
             return (
-              <div>
+              <fieldset disabled={bloque} style={{ border: "none", padding: 0, margin: 0, minWidth: 0, opacity: bloque ? 0.5 : 1 }}>
                 {NORM_OPTIONS.map(function(m) { return (
                   <div key={m.id} style={{ marginBottom: 6 }}>
                     <label style={{ display: "flex", alignItems: "flex-start", gap: 8, cursor: "pointer" }}>
@@ -354,7 +356,7 @@ export default function SettingsModal({
                     )}
                   </div>
                 )}
-              </div>
+              </fieldset>
             );
           }
 
@@ -400,12 +402,14 @@ export default function SettingsModal({
                 calcDsOpen, setCalcDsOpen,
                 <div>
                   <div style={{ fontSize: 11, fontWeight: 700, color: th.textMuted, fontFamily: FONT_B, marginBottom: 8, textTransform: "uppercase", letterSpacing: 1 }}>Normalisation</div>
+                  <GelNormalisation {...gelProps} />
                   {NormControls(
                     activeExamSettings.normMethod,
                     activeExamSettings.normParams,
                     "normMethodDs",
                     function(v) { onExamSetting("normMethod", v); },
-                    function(v) { onExamSetting("normParams", v); }
+                    function(v) { onExamSetting("normParams", v); },
+                    !!activeExamSettings.normGel
                   )}
                   <div style={{ fontSize: 11, fontWeight: 700, color: th.textMuted, fontFamily: FONT_B, marginBottom: 8, marginTop: 14, textTransform: "uppercase", letterSpacing: 1 }}>Malus présentation</div>
                   {MalusPaliersControls(
@@ -428,7 +432,7 @@ export default function SettingsModal({
                     {"Si décoché, le score d'une question peut être négatif. Le score d'exercice est toujours clampé à 0."}
                   </div>
                   <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 4 }}>
-                    <button onClick={onResetExamSettings} style={{ background: "none", border: "1px solid " + th.border, color: th.textMuted, borderRadius: th.radiusSm, padding: "3px 10px", cursor: "pointer", fontSize: 10, fontFamily: FONT_B }}>
+                    <button onClick={onResetExamSettings} disabled={!!activeExamSettings.normGel} title={activeExamSettings.normGel ? "Défigez d'abord la normalisation" : undefined} style={{ background: "none", border: "1px solid " + th.border, color: th.textMuted, borderRadius: th.radiusSm, padding: "3px 10px", cursor: activeExamSettings.normGel ? "not-allowed" : "pointer", opacity: activeExamSettings.normGel ? 0.5 : 1, fontSize: 10, fontFamily: FONT_B }}>
                       {"↺"} Réinitialiser depuis les valeurs par défaut
                     </button>
                   </div>

@@ -20,7 +20,7 @@ import {
   exercisePctAbsolute, exercisePctRelative,
   countMalusRemarks, malusAuto, malusTotal,
   normaliser,
-  importCSV, estNonTraitee } from "./calculs";
+  importCSV, estNonTraitee, creerGelNorm } from "./calculs";
 
 import { REMARQUES } from "../config/settings";
 
@@ -769,5 +769,54 @@ describe("estNonTraitee", function() {
     var neg = {}; neg[gradeKey("s", "m")] = true;
     expect(estNonTraitee(marque, "s", q)).toBe(false);
     expect(estNonTraitee(neg, "s", q)).toBe(false);
+  });
+});
+
+// ─── Normalisation figée ─────────────────────────────────────────
+describe("normalisation figée", function() {
+  var items = [];
+  for (var k = 1; k <= 20; k++) items.push({ id: "i" + k, points: 1 });
+  var exam = { id: "g", exercises: [{ id: "x", questions: [{ id: "q", competences: ["A"], items: items }] }] };
+  var eleves = ["a", "b", "c", "d", "e"].map(function(id) { return { id: id }; });
+  var bruts = { a: 6, b: 8, c: 10, d: 10, e: 14 };
+  function grades(n) {
+    var g = {};
+    Object.keys(n).forEach(function(id) { for (var j = 1; j <= n[id]; j++) g[gradeKey(id, "i" + j)] = true; });
+    return g;
+  }
+  ["proportional", "proportional_max", "affine", "affine_max", "gaussienne"].forEach(function(method) {
+    var settings = { normMethod: method, normParams: { moyenneCible: 11, maxCible: 18, sigmaCible: 3 }, malusPaliers: [], malusMode: "apres", clampQuestion: true };
+    function notes(n, s, liste) { return notesDS(exam, liste || eleves, grades(n), s, {}, {}, {}, []); }
+    var avant = notes(bruts, settings);
+    var gele = Object.assign({}, settings, { normGel: creerGelNorm(exam, eleves, grades(bruts), settings, {}, {}, {}, [], "05/12/2026") });
+
+    test(method + " : sans retouche, notes identiques", function() {
+      var apres = notes(bruts, gele);
+      eleves.forEach(function(e) { expect(apres[e.id].norm).toBeCloseTo(avant[e.id].norm, 9); });
+    });
+
+    test(method + " : seule la copie retouchée change, dans le bon sens", function() {
+      [["a", 9], ["e", 17], ["c", 11]].forEach(function(cas) {
+        var n = Object.assign({}, bruts); n[cas[0]] = cas[1];
+        var apres = notes(n, gele);
+        eleves.forEach(function(e) {
+          if (e.id !== cas[0]) expect(apres[e.id].norm).toBeCloseTo(avant[e.id].norm, 9);
+        });
+        expect(apres[cas[0]].norm).toBeGreaterThanOrEqual(avant[cas[0]].norm - 1e-9);
+        expect(apres[cas[0]].norm).toBeLessThanOrEqual(20);
+      });
+    });
+
+    test(method + " : copie ajoutée après le gel sans effet sur les autres", function() {
+      var n = Object.assign({ f: 12 }, bruts);
+      var apres = notes(n, gele, eleves.concat([{ id: "f" }]));
+      eleves.forEach(function(e) { expect(apres[e.id].norm).toBeCloseTo(avant[e.id].norm, 9); });
+      expect(apres.f.norm).toBeGreaterThan(0);
+    });
+  });
+
+  test("normaliser sans référence : comportement inchangé", function() {
+    var p = { moyenneCible: 11, sigmaCible: 3 };
+    expect(normaliser([6, 10, 14], "affine", p)).toEqual(normaliser([6, 10, 14], "affine", p, [6, 10, 14]));
   });
 });
