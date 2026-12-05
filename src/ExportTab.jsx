@@ -7,7 +7,6 @@ import { genererHtmlEleve, genererHtmlTous, genererHtmlTousPrintable, genererScr
 import { downloadFile, examAbsents, copieCorrigee } from "./utils/calculs";
 import { dateIsoDepuisSaisie, trierParDate } from "./utils/helpers";
 import { examsPrecedents } from "./utils/statsClasse";
-import GelNormalisation from "./components/GelNormalisation";
 
 // Défini hors du composant, et non dans son corps : là, ce serait un nouveau
 // type de composant à chaque rendu — React démonterait puis remonterait tout
@@ -65,7 +64,6 @@ export default function ExportTab({
   syncDailySnapshot, setSyncDailySnapshot,
   loadSnapshotList, snapshotLoading,
   getNote20, getBrut20,
-  gelProps,
   exportCSV,
   nomFichierSynthese,
   exporterVersSynthese,
@@ -124,7 +122,6 @@ export default function ExportTab({
 
   return (
     <div style={{ maxWidth: 760, margin: "0 auto" }}>
-      <GelNormalisation {...gelProps} />
 
       {/* ── 📄 Pour les élèves ── */}
       <Section ctx={sectionCtx} skey="eleves" icon="📄" title="Pour les élèves">

@@ -2593,8 +2593,6 @@ function retirerDsSynthese(examId) {
             <div onClick={function() { if (si < students.length - 1) { setSi(si + 1); setEi(0); } }} style={{ fontSize: 18, color: si === students.length - 1 ? th.textDim : th.textMuted, cursor: "pointer", padding: "0 4px", userSelect: "none" }}>{"\u25B8"}</div>
           </div>
 
-          <GelNormalisation {...gelProps} />
-
           {/* Competences */}
           {ft.competences && <div style={{ display: "flex", gap: 5, marginBottom: 8 }}>
             {COMPETENCES.map(function(c) { return (
@@ -3306,7 +3304,6 @@ function retirerDsSynthese(examId) {
           syncDailySnapshot={syncDailySnapshot} setSyncDailySnapshot={setSyncDailySnapshot}
           loadSnapshotList={loadSnapshotList} snapshotLoading={snapshotLoading}
           getNote20={getNote20} getBrut20={getBrut20}
-          gelProps={gelProps}
           exportCSV={exportCSV}
           nomFichierSynthese={nomFichierSynthese}
           exporterVersSynthese={exporterVersSynthese}

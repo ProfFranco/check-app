@@ -2,8 +2,8 @@
 // GelNormalisation — bandeau « figer / défiger la normalisation » du DS
 // ═══════════════════════════════════════════════════════════════════
 //
-// Affiché en Correction, en Export et dans Réglages → Notes. Rien à afficher
-// pour un DS sans normalisation.
+// Affiché dans Réglages → Notes → DS actif. Rien à afficher pour un DS sans
+// normalisation.
 
 export default function GelNormalisation(props) {
   var th = props.th; var FONT_B = props.FONT_B;
