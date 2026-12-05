@@ -820,3 +820,27 @@ describe("normalisation figée", function() {
     expect(normaliser([6, 10, 14], "affine", p)).toEqual(normaliser([6, 10, 14], "affine", p, [6, 10, 14]));
   });
 });
+
+// ─── Gaussienne : ex aequo ───────────────────────────────────────
+describe("normaliser gaussienne — ex aequo", function() {
+  var p = { moyenneCible: 11, sigmaCible: 3 };
+
+  test("même note brute → même note, quel que soit l'ordre de la liste", function() {
+    var r = normaliser([6, 8, 10, 10, 14], "gaussienne", p);
+    expect(r[2]).toBe(r[3]);
+    expect(r[2]).toBeCloseTo(11.76, 2);
+    var melange = normaliser([10, 14, 6, 10, 8], "gaussienne", p);
+    expect(melange).toEqual([r[2], r[4], r[0], r[2], r[1]]);
+  });
+
+  test("les notes sans ex aequo ne bougent pas", function() {
+    var avec = normaliser([6, 8, 10, 10, 14], "gaussienne", p);
+    var sans = normaliser([6, 8, 10, 11, 14], "gaussienne", p);
+    [0, 1, 4].forEach(function(i) { expect(avec[i]).toBe(sans[i]); });
+  });
+
+  test("écart d'arrondi flottant : traité comme ex aequo", function() {
+    var r = normaliser([0.1 + 0.2, 0.3, 5], "gaussienne", p);
+    expect(r[0]).toBe(r[1]);
+  });
+});

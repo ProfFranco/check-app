@@ -412,12 +412,16 @@ export function normaliser(notes, method, params, reference) {
   if (method === "gaussienne") {
     const sorted = notes.map((n, i) => ({ n, i })).sort((a, b) => a.n - b.n);
     const result = new Array(notes.length);
-    sorted.forEach((item, rank) => {
-      const percentile = clamp((rank + 0.5) / notes.length, 0.001, 0.999);
-      result[item.i] = clamp(
-        params.moyenneCible + params.sigmaCible * normInv(percentile), 0, 20
-      );
-    });
+    let debut = 0;
+    while (debut < sorted.length) {
+      // Ex aequo (à l'arrondi flottant près) : position moyenne, donc même note
+      let fin = debut;
+      while (fin + 1 < sorted.length && sorted[fin + 1].n - sorted[debut].n < 1e-9) fin++;
+      const percentile = clamp(((debut + fin) / 2 + 0.5) / notes.length, 0.001, 0.999);
+      const note = clamp(params.moyenneCible + params.sigmaCible * normInv(percentile), 0, 20);
+      for (let k = debut; k <= fin; k++) result[sorted[k].i] = note;
+      debut = fin + 1;
+    }
     return result;
   }
 
