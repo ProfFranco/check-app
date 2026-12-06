@@ -31,7 +31,7 @@ import {
 import { genererGabarit, genererDocumentComplet, genererDocumentsIndividuels, genererScriptCompilation } from "./utils/latex";
 import { genererHtmlEleve, genererHtmlTous, DEFAULT_HTML_CONFIG, DEFAULT_RAPPORT_CLASSE_CONFIG, genererRapportClasse } from "./utils/html";
 import { renderStarMap, createAnimatedStarMap } from "./utils/starmap";
-import { apparierIdentites, buildAudioFilename, dateIsoDepuisSaisie, deshydraterEtat, messageRefusSycomore, rattacherEleve, rehydraterEtat, trierParDate } from "./utils/helpers";
+import { apparierIdentites, appliquerFusionClasse, buildAudioFilename, fusionnerListeCSV, planFusionClasse, dateIsoDepuisSaisie, deshydraterEtat, messageRefusSycomore, rattacherEleve, rehydraterEtat, trierParDate } from "./utils/helpers";
 import { loadDB, saveDB, loadMeta, saveMeta, initProfiles, profileDBName, openNamedDB } from "./utils/db";
 import { RadarChart, MiniRadarEx, Histo, PBar, ProgressionChart, ProgressionRadar } from "./components/Charts";
 import AudioRecorder from "./components/AudioRecorder";
@@ -539,6 +539,9 @@ export default function App() {
   var _sycomoreTrousseauActif = useState(false); var setSycomoreTrousseauActif = _sycomoreTrousseauActif[1]; var sycomoreTrousseauActif = _sycomoreTrousseauActif[0];
   var _trousseauPhraseInput = useState(""); var setTrousseauPhraseInput = _trousseauPhraseInput[1]; var trousseauPhraseInput = _trousseauPhraseInput[0];
   var _trousseauDeverrouillageBusy = useState(false); var setTrousseauDeverrouillageBusy = _trousseauDeverrouillageBusy[1]; var trousseauDeverrouillageBusy = _trousseauDeverrouillageBusy[0];
+  // Aperçu de fusion d'une classe Sycomore (backlog 1.3) : { profileId, classeId, inscrits, plan }.
+  // Jamais persisté (ni buildAppState ni deps de sauvegarde) : il ne vit que le temps de valider.
+  var _sycomoreFusionPlan = useState(null); var setSycomoreFusionPlan = _sycomoreFusionPlan[1]; var sycomoreFusionPlan = _sycomoreFusionPlan[0];
   var _profiles = useState([]); var setProfiles = _profiles[1]; var profiles = _profiles[0];
   var _activeProfileId = useState(null); var setActiveProfileId = _activeProfileId[1]; var activeProfileId = _activeProfileId[0];
   var _showProfileMenu = useState(false); var setShowProfileMenu = _showProfileMenu[1]; var showProfileMenu = _showProfileMenu[0];
@@ -1051,9 +1054,11 @@ export default function App() {
   // rapprochement est direct (les identifiants serveur sont la source), donc
   // sans passer par apparierIdentites ni le moindre appariement par nom.
   //
-  // Les élèves déjà présents ET déjà rapprochés à cette classe sont conservés
-  // tels quels (leurs notes sont indexées par leur id CHECK, les écraser les
-  // détacherait de leurs copies) ; seuls les manquants sont ajoutés.
+  // Fusion, jamais remplacement (backlog 1.3) : planFusionClasse rapproche par
+  // etudiant_id, puis par nom via le trousseau local pour les élèves CHECK pas
+  // encore rattachés (ils gardent leur id, donc notes et groupes) ; seuls les
+  // manquants sont ajoutés. Les élèves absents de la classe sont conservés et
+  // signalés. Rien n'est appliqué avant validation de l'aperçu.
   function sycomoreImporterClasse() {
     if (!sycomoreToken || !sycomoreClasseId) return;
     setSycomoreBusy(true);
@@ -1067,48 +1072,45 @@ export default function App() {
         return r.json();
       })
       .then(function(inscrits) {
-        // Depuis la liste d'élèves, pas depuis les clés de sycomoreMap : un
-        // rattachement orphelin (élève supprimé) ne doit pas empêcher de
-        // réimporter l'inscrit correspondant.
-        var dejaMappes = {};
-        students.forEach(function(st) { if (sycomoreMap[st.id]) dejaMappes[sycomoreMap[st.id]] = st.id; });
-
-        var nouveaux = [];
-        var fusion = Object.assign({}, sycomoreMap);
-        inscrits.forEach(function(e) {
-          if (dejaMappes[e.id]) return; // déjà dans ce profil, on n'y touche pas
-          var ident = (sycomoreTrousseauPack && sycomoreTrousseauPack.identities)
-            ? sycomoreTrousseauPack.identities[String(e.id)] : null;
-          var nouvelId = uid();
-          nouveaux.push({
-            id: nouvelId,
-            nom: ident ? ident.nom : "",
-            prenom: ident ? ident.prenom : "",
-          });
-          fusion[nouvelId] = e.id;
-        });
-
-        if (!nouveaux.length) {
-          setSycomoreMsg({ type: "ok", texte: "Aucun nouvel élève : la classe est déjà importée." });
+        var plan = planFusionClasse(students, sycomoreMap, inscrits, sycomoreTrousseauPack, uid);
+        if (!plan.ajouts.length && !plan.rattachements.length && !plan.horsSycomore.length && !plan.ambigus.length) {
+          setSycomoreFusionPlan(null);
+          setSycomoreMsg({ type: "ok", texte: "Aucun changement : la classe est déjà importée." });
           return;
         }
-
-        var listeFinale = students.concat(nouveaux);
-        setStudents(listeFinale);
-        setSycomoreMap(fusion);
-        // Sauvegarde immédiate : élèves et rapprochement doivent survivre à un
-        // reload sans dépendre du debounce de 500 ms (cf. anti-pattern saveDB).
-        saveDB(buildPersistedState({ students: listeFinale, sycomoreMap: fusion }), activeProfileId);
-
-        var sansNom = nouveaux.filter(function(s) { return !s.nom && !s.prenom; }).length;
-        setSycomoreMsg({
-          type: sansNom ? "warn" : "ok",
-          texte: "✓ " + nouveaux.length + " élève(s) importé(s)"
-            + (sansNom ? " · " + sansNom + " sans identité dans le trousseau (code seul)" : ""),
-        });
+        setSycomoreFusionPlan({ profileId: activeProfileId, classeId: sycomoreClasseId, inscrits: inscrits, plan: plan });
       })
       .catch(function(e) { setSycomoreMsg({ type: "error", texte: e.message || String(e) }); })
       .finally(function() { setSycomoreBusy(false); });
+  }
+
+  // Validation de l'aperçu : le plan est recalculé sur l'état courant (la liste
+  // a pu changer entre-temps, par une synchro par exemple), puis appliqué.
+  function sycomoreValiderFusion() {
+    var f = sycomoreFusionPlan;
+    setSycomoreFusionPlan(null);
+    if (!f) return;
+    if (f.profileId !== activeProfileId || f.classeId !== sycomoreClasseId) {
+      setSycomoreMsg({ type: "warn", texte: "Aperçu périmé (profil ou classe changés) — relancez l'import." });
+      return;
+    }
+    var plan = planFusionClasse(students, sycomoreMap, f.inscrits, sycomoreTrousseauPack, uid);
+    var res = appliquerFusionClasse(students, sycomoreMap, plan);
+    setStudents(res.students);
+    setSycomoreMap(res.map);
+    // Sauvegarde immédiate : élèves et rapprochement doivent survivre à un
+    // reload sans dépendre du debounce de 500 ms (cf. anti-pattern saveDB).
+    saveDB(buildPersistedState({ students: res.students, sycomoreMap: res.map }), activeProfileId);
+
+    var sansNom = plan.ajouts.filter(function(a) { return !a.nom && !a.prenom; }).length;
+    var alerte = sansNom || plan.horsSycomore.length || plan.ambigus.length;
+    setSycomoreMsg({
+      type: alerte ? "warn" : "ok",
+      texte: "✓ " + plan.ajouts.length + " ajouté(s) · " + plan.rattachements.length + " rattaché(s)"
+        + (sansNom ? " · " + sansNom + " sans identité dans le trousseau (code seul)" : "")
+        + (plan.horsSycomore.length ? " · " + plan.horsSycomore.length + " conservé(s) hors de cette classe Sycomore" : "")
+        + (plan.ambigus.length ? " · " + plan.ambigus.length + " homonyme(s) à rattacher à la main" : ""),
+    });
   }
 
   // Le pack d'identités ne fait que transiter en mémoire pour le rapprochement :
@@ -1884,7 +1886,23 @@ function retirerDsSynthese(examId) {
     var r = new FileReader();
     r.onload = function(ev) {
       var parsed = importCSV(ev.target.result);
-      if (parsed.length > 0) setStudents(parsed);
+      if (!parsed.length) return;
+      // Fusion, jamais remplacement (backlog 1.3) : les élèves existants gardent
+      // leur id (notes, groupes, rattachement Sycomore) ; ceux absents du CSV
+      // sont conservés et signalés. Le CSV n'a pas d'identifiant : par nom.
+      var f = fusionnerListeCSV(students, parsed);
+      function noms(l) { return l.map(function(x) { return (x.nom + " " + x.prenom).trim(); }).join(", "); }
+      var resume = "Import CSV — fusion avec la liste actuelle (rien n'est supprimé) :\n"
+        + "\n➕ " + f.ajouts.length + " élève(s) ajouté(s)" + (f.ajouts.length ? " : " + noms(f.ajouts) : "")
+        + "\n✓ " + f.dejaPresents + " élève(s) déjà présent(s), inchangé(s)"
+        + (f.absents.length ? "\n⚠ " + f.absents.length + " élève(s) absent(s) du CSV, conservé(s) : " + noms(f.absents) : "")
+        + (f.doublonsCSV ? "\n⚠ " + f.doublonsCSV + " ligne(s) en double dans le CSV, ignorée(s)" : "");
+      if (!f.ajouts.length) { window.alert(resume + "\n\nAucun élève à ajouter."); return; }
+      if (!window.confirm(resume + "\n\nAjouter ces élèves ?")) return;
+      var listeFinale = students.concat(f.ajouts);
+      setStudents(listeFinale);
+      // Sauvegarde immédiate (cf. anti-pattern saveDB).
+      saveDB(buildPersistedState({ students: listeFinale }), activeProfileId);
     };
     r.readAsText(f); e.target.value = "";
   }
@@ -3253,6 +3271,9 @@ function retirerDsSynthese(examId) {
             sycomoreClasseId: sycomoreClasseId, setSycomoreClasseId: setSycomoreClasseId,
             sycomoreImporterPack: sycomoreImporterPack,
             sycomoreImporterClasse: sycomoreImporterClasse,
+            sycomoreFusionPlan: sycomoreFusionPlan,
+            sycomoreValiderFusion: sycomoreValiderFusion,
+            sycomoreAnnulerFusion: function() { setSycomoreFusionPlan(null); },
             sycomoreAppariement: sycomoreAppariement,
             sycomoreMap: sycomoreMap,
             sycomoreTrousseauActif: sycomoreTrousseauActif,

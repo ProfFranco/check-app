@@ -18,7 +18,8 @@ import {
   messageRefusSycomore,
   optionsRattachement,
   rattacherEleve,
-  rehydraterEtat, trierParDate } from "./helpers";
+  rehydraterEtat, trierParDate,
+  planFusionClasse, appliquerFusionClasse, fusionnerListeCSV } from "./helpers";
 
 // ─── cleIdentite ─────────────────────────────────────────────────
 
@@ -303,5 +304,73 @@ describe("trierParDate", function() {
     var d = ["", "05/11/2026", "bientôt", "12/09/2026", "2026-10-10"];
     expect(trierParDate(d, function(x) { return x; }))
       .toEqual(["12/09/2026", "2026-10-10", "05/11/2026", "", "bientôt"]);
+  });
+});
+
+// ─── Fusion des élèves (backlog 1.3) ─────────────────────────────
+describe("planFusionClasse", function() {
+  var TROUSSEAU = { identities: {
+    "1": { nom: "Curie", prenom: "Marie" },
+    "2": { nom: "Dirac", prenom: "Paul" },
+    "3": { nom: "Noether", prenom: "Emmy" },
+    "4": { nom: "Martin", prenom: "Lucas" },
+    "5": { nom: "Martin", prenom: "Lucas" },
+  } };
+  function compteur() { var n = 0; return function() { n++; return "n" + n; }; }
+
+  test("déjà rapproché : intact ; non rattaché de même nom : rattaché ; reste : ajouté", function() {
+    var students = [{ id: "a", nom: "", prenom: "" }, { id: "b", nom: "DIRAC", prenom: "paul" }];
+    var plan = planFusionClasse(students, { a: 1 }, [{ id: 1 }, { id: 2 }, { id: 3 }], TROUSSEAU, compteur());
+    expect(plan.dejaPresents).toBe(1);
+    expect(plan.rattachements).toEqual([{ studentId: "b", etudiantId: 2, nom: "DIRAC", prenom: "paul" }]);
+    expect(plan.ajouts).toEqual([{ id: "n1", nom: "Noether", prenom: "Emmy", etudiantId: 3 }]);
+    expect(plan.horsSycomore).toEqual([]);
+    expect(plan.ambigus).toEqual([]);
+  });
+
+  test("élèves CHECK absents de la classe : conservés et signalés", function() {
+    var students = [{ id: "a", nom: "Curie", prenom: "Marie" }, { id: "z", nom: "Ancien", prenom: "Élève" }, { id: "y", nom: "Parti", prenom: "X" }];
+    var plan = planFusionClasse(students, { a: 1, y: 99 }, [{ id: 1 }], TROUSSEAU, compteur());
+    expect(plan.horsSycomore.map(function(s) { return s.id; })).toEqual(["z", "y"]);
+    expect(plan.ajouts).toEqual([]);
+  });
+
+  test("homonymes : ni rattachés ni ajoutés, signalés", function() {
+    var students = [{ id: "m", nom: "Martin", prenom: "Lucas" }];
+    var plan = planFusionClasse(students, {}, [{ id: 4 }, { id: 5 }], TROUSSEAU, compteur());
+    expect(plan.rattachements).toEqual([]);
+    expect(plan.ajouts).toEqual([]);
+    expect(plan.ambigus.map(function(s) { return s.id; })).toEqual(["m"]);
+    expect(plan.horsSycomore).toEqual([]);
+  });
+
+  test("inscrit sans identité dans le trousseau : ajouté sans nom, jamais rapproché par nom", function() {
+    var plan = planFusionClasse([{ id: "x", nom: "", prenom: "" }], {}, [{ id: 42 }], TROUSSEAU, compteur());
+    expect(plan.ajouts).toEqual([{ id: "n1", nom: "", prenom: "", etudiantId: 42 }]);
+    expect(plan.horsSycomore.map(function(s) { return s.id; })).toEqual(["x"]);
+  });
+
+  test("appliquerFusionClasse : ajoute en fin de liste, complète le rapprochement, ne retire rien", function() {
+    var students = [{ id: "a", nom: "Curie", prenom: "Marie" }, { id: "b", nom: "Dirac", prenom: "Paul" }, { id: "z", nom: "Hors", prenom: "Classe" }];
+    var plan = planFusionClasse(students, { a: 1, orphelin: 3 }, [{ id: 1 }, { id: 2 }, { id: 3 }], TROUSSEAU, compteur());
+    var res = appliquerFusionClasse(students, { a: 1, orphelin: 3 }, plan);
+    expect(res.students.map(function(s) { return s.id; })).toEqual(["a", "b", "z", "n1"]);
+    expect(res.map).toEqual({ a: 1, b: 2, n1: 3 });
+  });
+});
+
+describe("fusionnerListeCSV", function() {
+  test("existants gardés, nouveaux ajoutés une fois, absents signalés", function() {
+    var students = [{ id: "a", nom: "Curie", prenom: "Marie" }, { id: "b", nom: "Dirac", prenom: "Paul" }];
+    var lignes = [
+      { id: "c1", nom: "CURIE", prenom: "marie" },
+      { id: "c2", nom: "Noether", prenom: "Emmy" },
+      { id: "c3", nom: "Noether", prenom: "Emmy" },
+    ];
+    var r = fusionnerListeCSV(students, lignes);
+    expect(r.dejaPresents).toBe(1);
+    expect(r.ajouts.map(function(l) { return l.id; })).toEqual(["c2"]);
+    expect(r.doublonsCSV).toBe(1);
+    expect(r.absents.map(function(s) { return s.id; })).toEqual(["b"]);
   });
 });

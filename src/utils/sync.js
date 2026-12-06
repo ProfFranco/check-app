@@ -323,6 +323,12 @@ export async function syncCheck(adapter, localState, profileId) {
   // jamais envoyé sur CE backend. L'auto-pull de remote-ahead l'écraserait ;
   // la modale de conflit laisse trancher (invariant : jamais de résolution auto).
   if (foreign && status === "remote-ahead") status = "conflict";
+  // Jamais synchronisé ici mais travail local (backlog 1.3) : rien ne prouve
+  // que le local soit un sous-ensemble du distant (synchro configurée après
+  // coup, historique localStorage perdu). L'auto-pull remplacerait élèves et
+  // groupes sans prévenir ; la modale de conflit laisse trancher. Un appareil
+  // vierge (nouvel appareil, profil rejoint) garde l'auto-pull.
+  if (lastKnownVersion === null && status === "remote-ahead" && !isEmptyState(localState)) status = "conflict";
   return { status, remoteVersion, lastKnownVersion, remoteMeta: null };
 }
 

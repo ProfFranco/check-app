@@ -383,13 +383,42 @@ export default function SauvegardeTab({
                   style={btn(connecte && !s.sycomoreBusy, false)}>{"↻"}</button>
               </div>
               <div style={{ fontSize: 10, color: th.textMuted, fontFamily: FONT_B, marginBottom: 8, lineHeight: 1.5 }}>
-                {"Importe les élèves inscrits, déjà rapprochés — plus de saisie ni de CSV. Les noms viennent du trousseau de cet appareil, jamais du réseau. Les élèves déjà importés sont laissés intacts."}
+                {"Fusionne les élèves inscrits dans la liste, avec un aperçu avant validation. Les noms viennent du trousseau de cet appareil, jamais du réseau. Aucun élève n'est supprimé ; ceux qui sont absents de la classe Sycomore sont signalés."}
               </div>
               <button onClick={s.sycomoreImporterClasse}
                 disabled={!connecte || !s.sycomoreClasseId || s.sycomoreBusy}
                 style={Object.assign({}, btn(connecte && s.sycomoreClasseId && !s.sycomoreBusy, false), { width: "100%" })}>
                 {s.sycomoreBusy ? "⏳…" : "👥 Importer les élèves de cette classe"}
               </button>
+              {s.sycomoreFusionPlan && (function() {
+                var p = s.sycomoreFusionPlan.plan;
+                function nomDe(x) { return ((x.nom || "") + " " + (x.prenom || "")).trim() || "(code seul)"; }
+                function ligne(icone, texte, liste, couleur) {
+                  return (
+                    <div style={{ marginBottom: 6 }}>
+                      <div style={{ fontWeight: 700, color: couleur || th.text }}>{icone + " " + texte}</div>
+                      {liste && liste.length > 0 && (
+                        <div style={{ color: th.textMuted, paddingLeft: 14 }}>{liste.map(nomDe).join(", ")}</div>
+                      )}
+                    </div>
+                  );
+                }
+                return (
+                  <div style={{ marginTop: 8, padding: "8px 10px", borderRadius: th.radiusSm, background: th.surface, border: "1px solid " + th.accent + "44", fontSize: 11, fontFamily: FONT_B, lineHeight: 1.5 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: th.text, marginBottom: 6 }}>{"Aperçu de la fusion — rien n'est encore modifié"}</div>
+                    {ligne("➕", p.ajouts.length + " élève(s) ajouté(s)", p.ajouts, th.success)}
+                    {ligne("🔗", p.rattachements.length + " élève(s) déjà dans CHECK, rattaché(s) par leur nom (notes et groupes conservés)", p.rattachements)}
+                    {ligne("✓", p.dejaPresents + " élève(s) déjà rattaché(s), inchangé(s)")}
+                    {p.horsSycomore.length > 0 && ligne("⚠", p.horsSycomore.length + " élève(s) absent(s) de cette classe Sycomore — conservé(s), rien n'est supprimé", p.horsSycomore, th.warning)}
+                    {p.ambigus.length > 0 && ligne("⚠", p.ambigus.length + " homonyme(s) — ni ajouté(s) ni rattaché(s) : à rattacher à la main", p.ambigus, th.warning)}
+                    <div style={{ color: th.textDim, marginBottom: 8 }}>{"Les groupes ne sont pas modifiés : Sycomore n'en transmet aucun."}</div>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <button onClick={s.sycomoreValiderFusion} style={Object.assign({}, btn(true, true), { flex: 1 })}>{"✓ Valider la fusion"}</button>
+                      <button onClick={s.sycomoreAnnulerFusion} style={Object.assign({}, btn(true, false), { flex: 1 })}>{"Annuler"}</button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Envoi de la synthèse */}

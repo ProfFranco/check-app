@@ -323,3 +323,125 @@ export function optionsRattachement(trousseau, map, students) {
     return { etudiantId: eid, label: label, ligne: ligneParEtudiant[eid] || null };
   }).sort(function(a, b) { return a.label.localeCompare(b.label, "fr"); });
 }
+
+/**
+ * Plan de fusion d'une classe Sycomore dans la liste d'élèves CHECK (backlog
+ * 1.3). Fonction pure : rien n'est appliqué, l'aperçu le présente d'abord.
+ *
+ * students : [{ id, nom, prenom }]  (côté CHECK)
+ * map      : sycomoreMap { "<id CHECK>": etudiant_id }
+ * inscrits : [{ id, ... }]  réponse de GET /classes/{id}/etudiants (ids seuls)
+ * pack     : trousseau local { identities: { "<etudiantId>": { nom, prenom } } }
+ * genId    : fabrique d'identifiants CHECK pour les ajouts
+ *
+ * Correspondance, dans cet ordre :
+ *   1. par etudiant_id (map) : élève déjà présent, laissé intact ;
+ *   2. élève CHECK non rattaché ↔ inscrit libre de même nom (trousseau local),
+ *      correspondance unique seulement : rattachement, l'élève garde son id,
+ *      donc ses notes et ses groupes ;
+ *   3. inscrits restants : ajoutés.
+ * Homonymes (plusieurs candidats d'un côté ou de l'autre) : ni rattachés ni
+ * ajoutés, signalés pour un rattachement manuel. Élèves CHECK sans inscrit
+ * dans cette classe : conservés et signalés. Jamais de suppression.
+ */
+export function planFusionClasse(students, map, inscrits, pack, genId) {
+  var m = map || {};
+  var identities = (pack && pack.identities) || {};
+  var idsInscrits = {};
+  (inscrits || []).forEach(function(e) { idsInscrits[String(e.id)] = true; });
+
+  var dejaMappes = {};
+  (students || []).forEach(function(st) {
+    if (m[st.id] !== undefined && m[st.id] !== null) dejaMappes[String(m[st.id])] = st.id;
+  });
+
+  var libres = (inscrits || []).filter(function(e) { return !dejaMappes[String(e.id)]; });
+  var dejaPresents = (inscrits || []).length - libres.length;
+
+  // Clés de nom des deux côtés ; un nom vide ne rapproche jamais rien.
+  var inscritsParCle = {};
+  libres.forEach(function(e) {
+    var ident = identities[String(e.id)];
+    if (!ident) return;
+    var cle = cleIdentite(ident.nom, ident.prenom);
+    if (cle === "|") return;
+    (inscritsParCle[cle] = inscritsParCle[cle] || []).push(e);
+  });
+  var nonRattaches = (students || []).filter(function(st) { return m[st.id] === undefined || m[st.id] === null; });
+  var checkParCle = {};
+  nonRattaches.forEach(function(st) {
+    var cle = cleIdentite(st.nom, st.prenom);
+    if (cle === "|") return;
+    (checkParCle[cle] = checkParCle[cle] || []).push(st);
+  });
+
+  var rattachements = [];
+  var ambigus = [];
+  var inscritsReserves = {};
+  var studentsTraites = {};
+  Object.keys(checkParCle).forEach(function(cle) {
+    var cands = inscritsParCle[cle];
+    if (!cands) return;
+    var sts = checkParCle[cle];
+    if (cands.length === 1 && sts.length === 1) {
+      rattachements.push({ studentId: sts[0].id, etudiantId: cands[0].id, nom: sts[0].nom, prenom: sts[0].prenom });
+    } else {
+      sts.forEach(function(st) { ambigus.push(st); });
+    }
+    cands.forEach(function(e) { inscritsReserves[String(e.id)] = true; });
+    sts.forEach(function(st) { studentsTraites[st.id] = true; });
+  });
+
+  var ajouts = [];
+  libres.forEach(function(e) {
+    if (inscritsReserves[String(e.id)]) return;
+    var ident = identities[String(e.id)];
+    ajouts.push({ id: genId(), nom: ident ? ident.nom : "", prenom: ident ? ident.prenom : "", etudiantId: e.id });
+  });
+
+  var horsSycomore = (students || []).filter(function(st) {
+    if (studentsTraites[st.id]) return false;
+    var eid = m[st.id];
+    return eid === undefined || eid === null || !idsInscrits[String(eid)];
+  });
+
+  return { ajouts: ajouts, rattachements: rattachements, dejaPresents: dejaPresents, horsSycomore: horsSycomore, ambigus: ambigus };
+}
+
+/**
+ * Applique un plan de planFusionClasse : ajoute les nouveaux élèves en fin de
+ * liste et complète le rapprochement (rattacherEleve garantit l'unicité d'un
+ * etudiant_id, y compris face à un rattachement orphelin). Ne retire rien.
+ */
+export function appliquerFusionClasse(students, map, plan) {
+  var fusion = Object.assign({}, map || {});
+  plan.rattachements.forEach(function(r) { fusion = rattacherEleve(fusion, r.studentId, r.etudiantId); });
+  plan.ajouts.forEach(function(a) { fusion = rattacherEleve(fusion, a.id, a.etudiantId); });
+  var nouveaux = plan.ajouts.map(function(a) { return { id: a.id, nom: a.nom, prenom: a.prenom }; });
+  return { students: (students || []).concat(nouveaux), map: fusion };
+}
+
+/**
+ * Fusion d'une liste importée par CSV dans la liste existante (backlog 1.3).
+ * Le CSV n'a pas d'identifiant : correspondance par cleIdentite. Les élèves
+ * existants gardent leur id (notes, groupes) ; les lignes inconnues sont
+ * ajoutées une seule fois ; les élèves absents du CSV sont conservés et
+ * signalés. Jamais de suppression.
+ */
+export function fusionnerListeCSV(students, lignes) {
+  var existants = {};
+  (students || []).forEach(function(st) { existants[cleIdentite(st.nom, st.prenom)] = true; });
+  var vusCSV = {};
+  var ajouts = [];
+  var dejaPresents = 0;
+  var doublonsCSV = 0;
+  (lignes || []).forEach(function(l) {
+    var cle = cleIdentite(l.nom, l.prenom);
+    if (vusCSV[cle]) { doublonsCSV++; return; }
+    vusCSV[cle] = true;
+    if (existants[cle]) dejaPresents++;
+    else ajouts.push(l);
+  });
+  var absents = (students || []).filter(function(st) { return !vusCSV[cleIdentite(st.nom, st.prenom)]; });
+  return { ajouts: ajouts, dejaPresents: dejaPresents, absents: absents, doublonsCSV: doublonsCSV };
+}

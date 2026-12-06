@@ -255,11 +255,18 @@ test("syncCheck: profil vierge jamais poussé → synced (pas de blob vide)", as
   assert.strictEqual(r.status, "synced");
 });
 
-test("syncCheck: profil jamais poussé, serveur rempli → remote-ahead (nouvel appareil)", async function() {
+test("syncCheck: profil vierge jamais poussé, serveur rempli → remote-ahead (nouvel appareil)", async function() {
+  poserEtatLocal("p1", null, null);
+  headSycomore(3);
+  const r = await syncCheck(createSyncAdapter(SYCO_CONFIG), ETAT_VIERGE, "p1");
+  assert.strictEqual(r.status, "remote-ahead");
+});
+
+test("syncCheck: jamais poussé, local rempli, serveur rempli → conflict, jamais d'auto-pull", async function() {
   poserEtatLocal("p1", null, null);
   headSycomore(3);
   const r = await syncCheck(createSyncAdapter(SYCO_CONFIG), ETAT_PLEIN, "p1");
-  assert.strictEqual(r.status, "remote-ahead");
+  assert.strictEqual(r.status, "conflict");
 });
 
 test("syncCheck: SHA GitHub hérité, serveur Sycomore vide → local-ahead", async function() {
